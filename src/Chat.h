@@ -67,6 +67,15 @@ class Chat : public QObject
     Q_PROPERTY(QStringList attachments READ attachments NOTIFY attachmentsChanged)
     // The first of them is the document in view, sent along unless removed.
     Q_PROPERTY(bool viewAttached READ viewAttached NOTIFY attachmentsChanged)
+    // Each one's SF Symbol, and an image's thumbnail (a data: URL; empty for the rest).
+    Q_PROPERTY(QStringList attachmentIcons READ attachmentIcons NOTIFY attachmentsChanged)
+    Q_PROPERTY(QStringList attachmentThumbnails READ attachmentThumbnails NOTIFY attachmentsChanged)
+    // Images and audio files being read (on a worker), and why the last one was not attached.
+    Q_PROPERTY(qint32 preparing READ preparing NOTIFY attachmentsChanged)
+    Q_PROPERTY(QString attachmentError READ attachmentError NOTIFY attachmentsChanged)
+    // The agent takes images, audio in a prompt (A8).
+    Q_PROPERTY(bool takesImages READ takesImages NOTIFY stateChanged)
+    Q_PROPERTY(bool takesAudio READ takesAudio NOTIFY stateChanged)
 public:
     // A past session to open: its id, and the title the plugin kept (`named`: the user's).
     struct Past {
@@ -95,6 +104,12 @@ public:
     [[nodiscard]] QString usage() const { return m_usage; }
     [[nodiscard]] QStringList attachments() const;
     [[nodiscard]] bool viewAttached() const { return inView().has_value(); }
+    [[nodiscard]] QStringList attachmentIcons() const;
+    [[nodiscard]] QStringList attachmentThumbnails() const;
+    [[nodiscard]] qint32 preparing() const noexcept { return m_preparing; }
+    [[nodiscard]] QString attachmentError() const { return m_attachmentError; }
+    [[nodiscard]] bool takesImages() const;
+    [[nodiscard]] bool takesAudio() const;
     [[nodiscard]] const AgentConnection *connection() const { return m_connection; }
     [[nodiscard]] QString sessionId() const { return m_sessionId; }
 
@@ -103,6 +118,12 @@ public:
     // ("problems") sent with the next prompt; nothing when there are none.
     Q_INVOKABLE void attach(const QString &kind);
     Q_INVOKABLE void removeAttachment(qint32 index);
+    // Images and audio files (dropped, chosen), each read on a worker; what is not one, or not
+    // taken by the agent, refused with why.
+    Q_INVOKABLE void attachFiles(const QList<QUrl> &urls);
+    // ⌘V in the composer: the clipboard's image or media files attached; false: none there (the
+    // text is pasted as usual).
+    Q_INVOKABLE bool pasteMedia();
     Q_INVOKABLE void cancel();
     // The session's title set by the user: the agent's (session/set_title) where it
     // offers, else the plugin's; the agent's own titles no longer replace it.
@@ -154,6 +175,8 @@ signals:
     void attachmentsChanged();
 
 private:
+    // `read` on a worker, its attachment added here (unless this chat is gone by then).
+    void prepare(std::function<std::expected<Attachment, QString>()> read);
     void endElicitation(qint32 row, const QString &status, const QString &action);
     void connectionChanged();
     void openSession();
@@ -210,7 +233,9 @@ private:
     // The session to load; empty: a new one.
     QString m_loadId;
     QString m_usage;
+    QString m_attachmentError;
     qint32 m_terminalSerial{0};
+    qint32 m_preparing{0};
     bool m_opening{false};
     // The title is the user's.
     bool m_named{false};

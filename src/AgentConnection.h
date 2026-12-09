@@ -60,6 +60,9 @@ public:
     [[nodiscard]] bool takesSystemPrompt() const noexcept { return m_takesSystemPrompt; }
     // It takes files' text in a prompt (promptCapabilities.embeddedContext).
     [[nodiscard]] bool embedsContext() const noexcept { return m_embedsContext; }
+    // It takes images and audio in a prompt (promptCapabilities.image, .audio: A8).
+    [[nodiscard]] bool takesImages() const noexcept { return m_takesImages; }
+    [[nodiscard]] bool takesAudio() const noexcept { return m_takesAudio; }
     // The ways the agent offers to sign in: each {id, name, description, terminal, args, env}.
     [[nodiscard]] QVariantList authMethods() const { return m_authMethods; }
     // auth/status's state (A6), empty while the agent does not tell it, and the account in use.
@@ -134,6 +137,8 @@ private:
     bool m_tellsAuthStatus{false};
     bool m_canLogout{false};
     bool m_embedsContext{false};
+    bool m_takesImages{false};
+    bool m_takesAudio{false};
 };
 
 } // namespace kode::plugins::agents

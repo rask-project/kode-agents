@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QJsonArray>
 #include <QList>
 #include <QString>
@@ -12,18 +13,26 @@ namespace kode::plugins::agents
 
 // Something of the editor's sent along with a prompt, read when attached.
 struct Attachment {
-    // InView: the document in view, always a link (the agent reads it if it needs it).
+    // InView: the document in view, always a link (the agent reads it if it needs it). Image,
+    // Audio: a file or a pasted image, its bytes in the prompt (A8).
     enum class Kind : quint8 {
         Document,
         Selection,
         Problems,
-        InView
+        InView,
+        Image,
+        Audio
     };
 
     QUrl url;
     QString name;
     // A selection's text, the problems' lines; a document's is read when sent.
     QString text;
+    // An image's or an audio file's: its MIME type, its bytes in base64; an image's thumbnail
+    // (a data: URL) for the composer and the transcript.
+    QString mimeType;
+    QString thumbnail;
+    QByteArray data;
     // A selection's lines, 1-based.
     qint64 firstLine{0};
     qint64 lastLine{0};

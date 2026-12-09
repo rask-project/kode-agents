@@ -8,6 +8,7 @@
 #include <Kode/Sdk/Process.h>
 
 #include <QFile>
+#include <QImage>
 #include <QProcess>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -354,6 +355,50 @@ private slots:
         QTRY_COMPARE(transcript.items().at(link).status, QString("completed"));
         QTRY_COMPARE(chat.state(), QString("ready"));
         QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("link: accept"));
+        tabs.close(0);
+    }
+
+    void sendsImages()
+    {
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.open(0);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QVERIFY(chat.takesImages());
+        QVERIFY(!chat.takesAudio());
+
+        QImage small{40, 20, QImage::Format_RGB32};
+        small.fill(Qt::red);
+        const QString smallPath{m_folder.filePath("small.png")};
+        QVERIFY(small.save(smallPath));
+        // Larger than an agent takes: scaled down.
+        QImage large{3200, 1600, QImage::Format_RGB32};
+        large.fill(Qt::blue);
+        const QString largePath{m_folder.filePath("large.jpg")};
+        QVERIFY(large.save(largePath));
+        QFile audio{m_folder.filePath("voice.wav")};
+        QVERIFY(audio.open(QIODevice::WriteOnly));
+        audio.write("RIFF");
+        audio.close();
+
+        chat.attachFiles({QUrl::fromLocalFile(smallPath), QUrl::fromLocalFile(largePath)});
+        QCOMPARE(chat.preparing(), 2);
+        QTRY_COMPARE(chat.preparing(), 0);
+        QCOMPARE(chat.attachmentIcons().count("photo"), 2);
+        QCOMPARE(chat.attachmentThumbnails().count(QString{}), chat.attachmentThumbnails().size() - 2);
+        chat.attachFiles({QUrl::fromLocalFile(audio.fileName())});
+        QTRY_COMPARE(chat.attachmentError(), QString("The agent does not take audio."));
+
+        chat.send("media");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        const Transcript &transcript{*chat.transcript()};
+        // The small one as it is; the large one re-encoded.
+        QCOMPARE(
+            transcript.items().at(rowOf(transcript, "agent")).text,
+            QString("image image/png 1; image image/png 1")
+        );
+        QCOMPARE(transcript.items().at(rowOf(transcript, "user")).entries.size(), 2);
+        QCOMPARE(chat.attachmentIcons().count("photo"), 0);
         tabs.close(0);
     }
 

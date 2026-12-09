@@ -3,6 +3,7 @@
 #include "AgentConfig.h"
 #include "ClientFiles.h"
 #include "Elicitation.h"
+#include "Media.h"
 #include "SessionList.h"
 #include "SessionOptions.h"
 
@@ -13,10 +14,14 @@
 #include <Kode/Sdk/ViewRef.h>
 #include <Kode/Sdk/Workspace.h>
 
+#include <QClipboard>
 #include <QDateTime>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QMimeData>
 #include <QSettings>
+#include <QThreadPool>
 #include <QUrl>
 
 #include <algorithm>
@@ -334,10 +339,17 @@ void Chat::cancelSignIn()
 
 void Chat::send(const QString &text)
 {
-    if (m_state != u"ready"_s || rpc() == nullptr || text.trimmed().isEmpty()) {
+    if (m_state != u"ready"_s || rpc() == nullptr || text.trimmed().isEmpty() || m_preparing > 0) {
         return;
     }
-    m_transcript.addUser(text, attachments());
+    QStringList images;
+    for (const Attachment &attachment : m_attachments) {
+        if (!attachment.thumbnail.isEmpty()) {
+            images.append(attachment.thumbnail);
+        }
+    }
+    m_transcript.addUser(text, attachments(), images);
+    m_attachmentError.clear();
     if (m_title.isEmpty()) {
         constexpr qsizetype titleLength{80};
         setTitle(text.section(u'\n', 0, 0).left(titleLength));
@@ -403,6 +415,117 @@ QStringList Chat::attachments() const
     return labels;
 }
 
+QStringList Chat::attachmentIcons() const
+{
+    QStringList icons;
+    std::ranges::transform(allAttachments(), std::back_inserter(icons), [](const Attachment &attachment) {
+        switch (attachment.kind) {
+        case Attachment::Kind::InView:
+            return u"eye"_s;
+        case Attachment::Kind::Problems:
+            return u"exclamationmark.triangle"_s;
+        case Attachment::Kind::Image:
+            return u"photo"_s;
+        case Attachment::Kind::Audio:
+            return u"waveform"_s;
+        case Attachment::Kind::Document:
+        case Attachment::Kind::Selection:
+            break;
+        }
+        return u"doc.text"_s;
+    });
+    return icons;
+}
+
+QStringList Chat::attachmentThumbnails() const
+{
+    QStringList thumbnails;
+    std::ranges::transform(allAttachments(), std::back_inserter(thumbnails), &Attachment::thumbnail);
+    return thumbnails;
+}
+
+bool Chat::takesImages() const
+{
+    return m_connection != nullptr && m_connection->takesImages();
+}
+
+bool Chat::takesAudio() const
+{
+    return m_connection != nullptr && m_connection->takesAudio();
+}
+
+void Chat::prepare(std::function<std::expected<Attachment, QString>()> read)
+{
+    ++m_preparing;
+    m_attachmentError.clear();
+    emit attachmentsChanged();
+    QThreadPool::globalInstance()->start([chat = QPointer<Chat>{this}, read = std::move(read)] {
+        std::expected<Attachment, QString> attachment{read()};
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [chat, attachment = std::move(attachment)] {
+                if (chat.isNull()) {
+                    return;
+                }
+                --chat->m_preparing;
+                if (attachment) {
+                    chat->m_attachments.append(*attachment);
+                } else {
+                    chat->m_attachmentError = attachment.error();
+                }
+                emit chat->attachmentsChanged();
+            },
+            Qt::QueuedConnection
+        );
+    });
+}
+
+void Chat::attachFiles(const QList<QUrl> &urls)
+{
+    const bool images{takesImages()};
+    const bool audio{takesAudio()};
+    for (const QUrl &url : urls) {
+        if (!url.isLocalFile()) {
+            m_attachmentError = tr("Only files on this Mac can be sent.");
+            emit attachmentsChanged();
+            continue;
+        }
+        prepare([path = url.toLocalFile(), images, audio] { return mediaAttachment(path, images, audio); });
+    }
+}
+
+bool Chat::pasteMedia()
+{
+    const QMimeData *const clipboard{QGuiApplication::clipboard()->mimeData()};
+    if (clipboard == nullptr) {
+        return false;
+    }
+    // Files copied in the Finder (which also gives their icon as an image).
+    if (clipboard->hasUrls()) {
+        QList<QUrl> media;
+        std::ranges::copy_if(clipboard->urls(), std::back_inserter(media), [](const QUrl &url) {
+            return url.isLocalFile() && isMediaFile(url.toLocalFile());
+        });
+        if (media.isEmpty()) {
+            return false;
+        }
+        attachFiles(media);
+        return true;
+    }
+    if (!clipboard->hasImage()) {
+        return false;
+    }
+    if (!takesImages()) {
+        m_attachmentError = tr("%1 does not take images.").arg(agentName());
+        emit attachmentsChanged();
+        return true;
+    }
+    prepare([image = qvariant_cast<QImage>(clipboard->imageData())] {
+        return imageAttachment(image, tr("Pasted image"));
+    });
+    return true;
+}
+
 void Chat::attach(const QString &kind)
 {
     const sdk::Workspace *const workspace{sdk::Workspace::shared()};
@@ -423,6 +546,10 @@ void Chat::attach(const QString &kind)
                 .kind = Attachment::Kind::Problems,
             };
         }
+    } else if (document->url().isLocalFile() && isMediaFile(document->url().toLocalFile()) && takesImages()) {
+        // An image (or audio) in view: its bytes, not a link the agent may not open.
+        attachFiles({document->url()});
+        return;
     } else {
         attachment = Attachment{.url = document->url(), .name = document->name()};
     }

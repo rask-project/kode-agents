@@ -21,8 +21,8 @@ target_link_libraries(acp-standin PRIVATE Qt6::Core)
 set_target_properties(acp-standin PROPERTIES MACOSX_BUNDLE OFF)
 
 qt_add_executable(tst_chat tst_chat.cpp ../src/AgentConnection.h ../src/AgentConnection.cpp ../src/Chat.h ../src/Chat.cpp
-    ../src/ChatTabs.h ../src/ChatTabs.cpp ../src/Terminal.h ../src/Terminal.cpp)
-target_link_libraries(tst_chat PRIVATE agents_core KodeSdk::Sdk Qt6::Qml Qt6::Test)
+    ../src/ChatTabs.h ../src/ChatTabs.cpp ../src/Terminal.h ../src/Terminal.cpp ../src/Media.h ../src/Media.cpp)
+target_link_libraries(tst_chat PRIVATE agents_core KodeSdk::Sdk Qt6::Gui Qt6::Qml Qt6::Test)
 target_compile_definitions(tst_chat PRIVATE STANDIN="$<TARGET_FILE:acp-standin>")
 target_compile_options(tst_chat PRIVATE -fno-exceptions)
 add_dependencies(tst_chat acp-standin)

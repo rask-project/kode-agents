@@ -56,6 +56,11 @@ opened in the browser, the card waiting for `elicitation/complete`; Accept,
 Decline, Cancel; Stop cancels those still open. Qwen Code's questions, asked
 as a permission, show as the same card.
 
+Stage A8: images and audio in a prompt, for agents that take them — pasted
+(⌘V), dropped on the conversation or chosen with the paperclip; a chip with the
+image's thumbnail, the image under the prompt in the transcript; a large image
+scaled down first, on a worker.
+
 ## Building
 
 Against Kode's plugin SDK: the `KodeSdk-<version>-macos-arm64.tar.xz` of a
@@ -102,6 +107,8 @@ publishes the zip and its SHA-256 on a GitHub Release.
 - `src/SessionOptions`: config options, modes, commands, usage and a
   turn's line from the ACP's JSON (pure).
 - `src/PromptContext`: a prompt's blocks with what is attached (pure).
+- `src/Media`: an image or audio file read for a prompt, a large image scaled
+  down (QtGui).
 - `src/Elicitation`: an agent's form — its schema's fields and the answer
   checked against them.
 - `src/SessionList`: the past sessions an agent lists, merged with the

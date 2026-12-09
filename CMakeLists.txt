@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Qml Quick Svg Test)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Qml Quick Svg Test)
 qt_standard_project_setup(REQUIRES 6.12)
 
 # Kode's SDK: KodeSdk_DIR its release's lib/cmake/KodeSdk (tools/fetch-sdk.sh),
@@ -62,6 +62,8 @@ kode_add_plugin(kodeplugin_agents
         src/ChatTabs.cpp
         src/Terminal.h
         src/Terminal.cpp
+        src/Media.h
+        src/Media.cpp
         src/Chats.h
         src/Chats.cpp
         src/ConfiguredAgents.h

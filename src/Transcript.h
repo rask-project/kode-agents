@@ -88,7 +88,8 @@ public:
     // A session/update's `update`.
     void apply(const QJsonObject &update);
     // `attached`: what was sent along, by label.
-    void addUser(const QString &text, const QStringList &attached = {});
+    // `images`: the thumbnails of the images sent along, shown under it (entries).
+    void addUser(const QString &text, const QStringList &attached = {}, const QStringList &images = {});
     void addNotice(const QString &text);
     void addStats(const QString &text);
     // A session/request_permission: its JSON-RPC id, the tool call it is for, its options.

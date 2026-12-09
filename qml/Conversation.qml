@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.impl
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Templates as T
 
@@ -227,6 +228,26 @@ Item {
                             PlainView {
                                 width: parent.width
                                 markdown: row.text
+                            }
+                            // The images it sent along.
+                            Flow {
+                                width: parent.width
+                                visible: row.kind === "user" && row.entries.length > 0
+                                spacing: 4
+
+                                Repeater {
+                                    model: row.kind === "user" ? row.entries : []
+
+                                    delegate: Image {
+                                        required property string modelData
+
+                                        width: Math.min(implicitWidth, 120)
+                                        height: Math.min(implicitHeight, 120)
+                                        source: modelData
+                                        fillMode: Image.PreserveAspectFit
+                                        asynchronous: true
+                                    }
+                                }
                             }
                             // What it sent along.
                             Label {
@@ -734,8 +755,8 @@ Item {
             implicitHeight: composerColumn.implicitHeight + 12
             radius: 10
             color: conversation.dark ? Qt.rgba(1, 1, 1, prompt.activeFocus ? 0.11 : 0.07) : Qt.rgba(0, 0, 0, prompt.activeFocus ? 0.07 : 0.045)
-            border.width: 1
-            border.color: conversation.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.06)
+            border.width: drop.containsDrag ? 2 : 1
+            border.color: drop.containsDrag ? SystemColors.controlAccent : conversation.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.06)
 
             ColumnLayout {
                 id: composerColumn
@@ -762,8 +783,10 @@ Item {
 
                             readonly property bool inView: chip.index === 0 && conversation.chat.viewAttached
 
+                            readonly property string thumbnail: conversation.chat.attachmentThumbnails[chip.index] ?? ""
+
                             width: Math.min(chipRow.implicitWidth + 12, composerColumn.width)
-                            height: 20
+                            height: chip.thumbnail !== "" ? 40 : 20
                             radius: 5
                             color: Qt.alpha(SystemColors.label, 0.08)
 
@@ -780,10 +803,19 @@ Item {
                                 spacing: 4
 
                                 IconImage {
-                                    name: chip.inView ? "eye" : chip.modelData.startsWith(qsTr("Problems")) ? "exclamationmark.triangle" : "doc.text"
+                                    visible: chip.thumbnail === ""
+                                    name: conversation.chat.attachmentIcons[chip.index] ?? "doc.text"
                                     sourceSize.width: 10
                                     sourceSize.height: 10
                                     color: SystemColors.secondaryLabel
+                                }
+                                Image {
+                                    visible: chip.thumbnail !== ""
+                                    Layout.preferredWidth: 32
+                                    Layout.preferredHeight: 32
+                                    source: chip.thumbnail
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
                                 }
                                 Label {
                                     Layout.fillWidth: true
@@ -816,6 +848,27 @@ Item {
                                 }
                             }
                         }
+                    }
+                }
+
+                // Images and audio being read, and why one was not attached.
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: conversation.chat.preparing > 0 || conversation.chat.attachmentError !== ""
+                    spacing: 4
+
+                    BusyIndicator {
+                        visible: conversation.chat.preparing > 0
+                        running: visible
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: conversation.chat.preparing > 0 ? qsTr("Preparing…") : conversation.chat.attachmentError
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: SystemColors.secondaryLabel
                     }
                 }
 
@@ -853,6 +906,10 @@ Item {
                         placeholderText: enabled ? (conversation.chat.commands.length > 0 ? qsTr("Ask %1, or type / for commands").arg(conversation.chat.agentName) : qsTr("Ask %1").arg(conversation.chat.agentName)) : ""
                         placeholderTextColor: SystemColors.tertiaryLabel
                         Keys.onPressed: event => {
+                            if (event.matches(StandardKey.Paste) && conversation.chat.pasteMedia()) {
+                                event.accepted = true;
+                                return;
+                            }
                             if (!commandList.shown)
                                 return;
                             if (event.key === Qt.Key_Down) {
@@ -1009,7 +1066,7 @@ Item {
                         Layout.alignment: Qt.AlignBottom
                         implicitWidth: 22
                         implicitHeight: 22
-                        enabled: stopping || (conversation.chat.state === "ready" && prompt.text.trim() !== "")
+                        enabled: stopping || (conversation.chat.state === "ready" && prompt.text.trim() !== "" && conversation.chat.preparing === 0)
                         onClicked: sendButton.stopping ? conversation.chat.cancel() : conversation.send()
 
                         background: Rectangle {
@@ -1102,6 +1159,57 @@ Item {
                 text: qsTr("Problems")
                 onTriggered: conversation.chat.attach("problems")
             }
+            MenuSeparator {}
+            MenuItem {
+                text: conversation.chat.takesImages ? qsTr("Image…") : qsTr("Image… (%1 does not take images)").arg(conversation.chat.agentName)
+                enabled: conversation.chat.takesImages
+                onTriggered: mediaDialog.open(qsTr("Choose Images"), [qsTr("Images (*.png *.jpg *.jpeg *.gif *.webp *.heic *.tiff *.bmp)")])
+            }
+            MenuItem {
+                text: conversation.chat.takesAudio ? qsTr("Audio…") : qsTr("Audio… (%1 does not take audio)").arg(conversation.chat.agentName)
+                enabled: conversation.chat.takesAudio
+                onTriggered: mediaDialog.open(qsTr("Choose Audio Files"), [qsTr("Audio (*.wav *.mp3 *.m4a *.aac *.flac *.ogg *.aiff)")])
+            }
+        }
+    }
+
+    // The paperclip's Image… and Audio…, made when chosen.
+    Loader {
+        id: mediaDialog
+
+        property string title
+        property var filters: []
+
+        function open(title: string, filters: var) {
+            mediaDialog.title = title;
+            mediaDialog.filters = filters;
+            mediaDialog.active = true;
+        }
+
+        active: false
+        sourceComponent: FileDialog {
+            title: mediaDialog.title
+            nameFilters: mediaDialog.filters
+            fileMode: FileDialog.OpenFiles
+            onAccepted: {
+                conversation.chat.attachFiles(selectedFiles);
+                mediaDialog.active = false;
+            }
+            onRejected: mediaDialog.active = false
+            Component.onCompleted: open()
+        }
+    }
+
+    // Images and audio files dropped anywhere on the conversation (A8): the composer's border
+    // shows it.
+    DropArea {
+        id: drop
+
+        anchors.fill: parent
+        keys: ["text/uri-list"]
+        onDropped: drop => {
+            conversation.chat.attachFiles(drop.urls);
+            drop.acceptProposedAction();
         }
     }
 

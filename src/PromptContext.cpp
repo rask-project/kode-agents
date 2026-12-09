@@ -53,6 +53,13 @@ blockOf(const Attachment &attachment, bool embedded, const std::function<QString
         return textBlock(u"Problems in %1:\n%2"_s.arg(QUrl{uri}.path(), attachment.text));
     case Attachment::Kind::InView:
         return {{u"type"_s, u"resource_link"_s}, {u"uri"_s, uri}, {u"name"_s, attachment.name}};
+    case Attachment::Kind::Image:
+    case Attachment::Kind::Audio:
+        return {
+            {u"type"_s, attachment.kind == Attachment::Kind::Image ? u"image"_s : u"audio"_s},
+            {u"mimeType"_s, attachment.mimeType},
+            {u"data"_s, QString::fromLatin1(attachment.data)},
+        };
     }
     return {};
 }
@@ -72,6 +79,8 @@ QString attachmentLabel(const Attachment &attachment)
     switch (attachment.kind) {
     case Attachment::Kind::Document:
     case Attachment::Kind::InView:
+    case Attachment::Kind::Image:
+    case Attachment::Kind::Audio:
         return attachment.name;
     case Attachment::Kind::Selection:
         return attachment.name + u":"_s + lines(attachment);

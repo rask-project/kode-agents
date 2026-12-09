@@ -6,7 +6,8 @@
 // it was asked. With --auth it asks to sign in (A6): in a terminal (--login,
 // what that runs, signs in) or by itself, its status told, signed out on
 // logout — signed in while the file STANDIN_AUTH_FILE names exists. "form"
-// and "link" ask the client (A7: elicitation/create), each kind of field.
+// and "link" ask the client (A7: elicitation/create), each kind of field;
+// "media" tells the images and audio sent with it (A8).
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -456,7 +457,7 @@ int main(int argc, char *argv[])
         }
         if (method == "initialize") {
             g_elicitation = params.value("clientCapabilities")["elicitation"].toObject();
-            QJsonObject capabilities{{"loadSession", g_loads}};
+            QJsonObject capabilities{{"loadSession", g_loads}, {"promptCapabilities", QJsonObject{{"image", true}}}};
             if (g_sessions) {
                 capabilities.insert(
                     "sessionCapabilities",
@@ -544,7 +545,27 @@ int main(int argc, char *argv[])
             send({{"id", id}, {"result", QJsonObject{}}});
         } else if (method == "session/prompt") {
             g_session = params.value("sessionId").toString();
-            prompt(id, params.value("prompt").toArray().at(0)["text"].toString());
+            const QJsonArray blocks(params.value("prompt").toArray());
+            // "media": the images and audio it was sent (A8), their types and sizes.
+            if (blocks.at(0)["text"].toString() == "media") {
+                QStringList media;
+                for (const auto &value : blocks) {
+                    const QJsonObject block{value.toObject()};
+                    const QString type{block.value("type").toString()};
+                    if (type == "image" || type == "audio") {
+                        media.append(
+                            type + " " + block.value("mimeType").toString() + " " +
+                            QString::number(
+                                QByteArray::fromBase64(block.value("data").toString().toLatin1()).size() > 0
+                            )
+                        );
+                    }
+                }
+                say("agent_message_chunk", media.join("; "));
+                send({{"id", id}, {"result", QJsonObject{{"stopReason", "end_turn"}}}});
+                continue;
+            }
+            prompt(id, blocks.at(0)["text"].toString());
         }
     }
 }
