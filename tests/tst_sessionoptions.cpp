@@ -45,8 +45,26 @@ private slots:
         QCOMPARE(shortCount(1234), QString("1.2k"));
         QCOMPARE(shortCount(45200), QString("45k"));
         QCOMPARE(shortCount(1200000), QString("1.2M"));
-        QCOMPARE(turnStats(12300, 10000, 840, true), QString("12.3 s · ~840 tokens · ~84 tokens/s"));
-        QCOMPARE(turnStats(500, 0, 0, false), QString("0.5 s"));
+        QCOMPARE(turnStats(12300, 840, true, 84.2), QString("12.3 s · ~840 tokens · ~84 tokens/s"));
+        QCOMPARE(turnStats(500, 0, false, 0), QString("0.5 s"));
+    }
+
+    void timesOnlyTheBursts()
+    {
+        WritingMeter meter;
+        // A piece every 10 ms (100 a second), a 5 s pause (a tool), then more.
+        for (qint64 at{0}; at <= 1000; at += 10) {
+            meter.add(at, 4);
+        }
+        for (qint64 at{6000}; at <= 7000; at += 10) {
+            meter.add(at, 4);
+        }
+        QCOMPARE(meter.characters(), 202 * 4);
+        QCOMPARE(qRound(meter.rate(estimatedTokens(meter.characters()))), 100);
+        // One piece: nothing timed.
+        WritingMeter one;
+        one.add(0, 400);
+        QCOMPARE(one.rate(100), 0.0);
         QCOMPARE(contextUsage(0, 0, 3, "credits"), QString("3.00 credits"));
     }
 };

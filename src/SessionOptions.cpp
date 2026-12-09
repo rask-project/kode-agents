@@ -168,7 +168,36 @@ QString shortCount(qint64 count)
     return QString::number(static_cast<double>(count) / million, 'f', 1) + u"M"_s;
 }
 
-QString turnStats(qint64 turnMs, qint64 writingMs, qint64 tokens, bool estimated)
+void WritingMeter::add(qint64 atMs, qint64 characters) noexcept
+{
+    m_characters += characters;
+    if (m_lastMs >= 0 && atMs - m_lastMs <= burstGapMs) {
+        m_burstMs += atMs - m_lastMs;
+        m_burstCharacters += characters;
+    }
+    m_lastMs = atMs;
+}
+
+double WritingMeter::rate(qint64 tokens) const noexcept
+{
+    constexpr double second{1000.0};
+    if (m_burstMs <= 0 || m_characters <= 0) {
+        return 0;
+    }
+    // The bursts' share of the turn's tokens.
+    const double burstTokens{
+        static_cast<double>(tokens) * static_cast<double>(m_burstCharacters) / static_cast<double>(m_characters)
+    };
+    return burstTokens * second / static_cast<double>(m_burstMs);
+}
+
+qint64 estimatedTokens(qint64 characters) noexcept
+{
+    constexpr qint64 charactersPerToken{4};
+    return (characters + charactersPerToken - 1) / charactersPerToken;
+}
+
+QString turnStats(qint64 turnMs, qint64 tokens, bool estimated, double rate)
 {
     constexpr double second{1000.0};
     const QString duration{QString::number(static_cast<double>(turnMs) / second, 'f', 1) + u" s"_s};
@@ -177,8 +206,7 @@ QString turnStats(qint64 turnMs, qint64 writingMs, qint64 tokens, bool estimated
     }
     const QString approximately{estimated ? u"~"_s : QString{}};
     QString line{duration + u" · "_s + approximately + tr("%1 tokens").arg(shortCount(tokens))};
-    if (writingMs > 0) {
-        const double rate{static_cast<double>(tokens) * second / static_cast<double>(writingMs)};
+    if (rate > 0) {
         line += u" · "_s + approximately + tr("%1 tokens/s").arg(QString::number(rate, 'f', 0));
     }
     return line;

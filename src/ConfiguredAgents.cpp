@@ -257,4 +257,18 @@ void ConfiguredAgents::store() const
     QSettings{}.setValue(agentsKey, agentsToJson(m_agents));
 }
 
+bool ConfiguredAgents::reviewEdits() const
+{
+    return QSettings{}.value(reviewEditsKey, true).toBool();
+}
+
+void ConfiguredAgents::setReviewEdits(bool review)
+{
+    if (review == reviewEdits()) {
+        return;
+    }
+    QSettings{}.setValue(reviewEditsKey, review);
+    emit reviewEditsChanged();
+}
+
 } // namespace kode::plugins::agents

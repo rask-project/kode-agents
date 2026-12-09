@@ -1,0 +1,42 @@
+#pragma once
+
+#include <QList>
+#include <QString>
+#include <QUrl>
+
+namespace kode::plugins::agents
+{
+
+// What Kode answers for an agent's files and terminals (docs/AGENTS.md, stage
+// A3), the parts without Kode: pure, what the tests reach.
+
+// A line run that differs between two texts (the SDK's LineChange).
+struct LineRun {
+    qint64 before{0};
+    qint64 beforeCount{0};
+    qint64 after{0};
+    qint64 afterCount{0};
+};
+
+// A replacement in a text (the SDK's Edit).
+struct TextEdit {
+    qint64 position{0};
+    qint64 count{0};
+    QString text;
+};
+
+// An agent's absolute path as a file of `folder`'s place: here, or on its host (ssh://).
+[[nodiscard]] QUrl fileUrl(const QUrl &folder, const QString &path);
+// `text`'s lines from `line` (1-based; 0: the first) up to `limit` of them (0: all), as
+// fs/read_text_file answers.
+[[nodiscard]] QString linesOf(const QString &text, qint64 line, qint64 limit);
+// The edits that make `before` into `after`, from the line runs that differ: one per run, by
+// position, apart.
+[[nodiscard]] QList<TextEdit> editsFor(const QString &before, const QString &after, const QList<LineRun> &runs);
+// "+12 −3": the lines an edit adds and removes.
+[[nodiscard]] QString changeSummary(const QList<LineRun> &runs);
+// `output` kept within `limit` bytes of UTF-8 by dropping its start at a character's
+// boundary (terminal/output's outputByteLimit); whether it dropped any.
+[[nodiscard]] bool keepWithin(QByteArray &output, qint64 limit);
+
+} // namespace kode::plugins::agents

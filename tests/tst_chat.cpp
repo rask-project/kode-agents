@@ -6,6 +6,7 @@
 #include <Kode/Sdk/Host.h>
 #include <Kode/Sdk/Process.h>
 
+#include <QFile>
 #include <QProcess>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -68,18 +69,34 @@ public:
         return std::make_unique<LocalRun>(process);
     }
 
-    void readFile(const QUrl &, const QObject *, BytesRead done) override { done(std::unexpected{QString{}}); }
-    void writeFile(const QUrl &, const QByteArray &, const QObject *, Written done) override
+    void readFile(const QUrl &file, const QObject *, BytesRead done) override
     {
-        done(std::unexpected{QString{}});
+        QFile reader{file.toLocalFile()};
+        if (!reader.open(QIODevice::ReadOnly)) {
+            done(std::unexpected{QString{"not readable"}});
+            return;
+        }
+        done(reader.readAll());
+    }
+    void writeFile(const QUrl &file, const QByteArray &bytes, const QObject *, Written done) override
+    {
+        QFile writer{file.toLocalFile()};
+        if (!writer.open(QIODevice::WriteOnly)) {
+            done(std::unexpected{QString{"not writable"}});
+            return;
+        }
+        writer.write(bytes);
+        done({});
     }
     void stat(const QUrl &, const QObject *, Stated done) override { done(std::unexpected{QString{}}); }
     void list(const QUrl &, const QObject *, Listed done) override { done(std::unexpected{QString{}}); }
     void trash(const QUrl &, const QObject *, Written done) override { done(std::unexpected{QString{}}); }
     void
-    diffLines(const QString &, const QString &, const QObject *, std::function<void(QList<LineChange>)> done) override
+    diffLines(const QString &before, const QString &after, const QObject *, std::function<void(QList<LineChange>)> done)
+        override
     {
-        done({});
+        // All of it, as one run.
+        done({LineChange{.before = 0, .beforeCount = before.count('\n'), .after = 0, .afterCount = after.count('\n')}});
     }
     void setBuildFolder(const QUrl &, const QUrl &) override {}
     [[nodiscard]] QUrl buildFolder(const QUrl &) const override { return {}; }
@@ -254,6 +271,57 @@ private slots:
         tabs.close(1);
         QCOMPARE(tabs.current(), 0);
         QCOMPARE(tabs.currentChat()->state(), QString("ready"));
+    }
+
+    void answersFilesAndTerminals()
+    {
+        const QString file{m_folder.filePath("notes.txt")};
+        {
+            QFile writer{file};
+            QVERIFY(writer.open(QIODevice::WriteOnly));
+            writer.write("one\ntwo\nthree\n");
+        }
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.open(0);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        const Transcript &transcript{*chat.transcript()};
+
+        chat.send("read " + file);
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("read: two\n"));
+
+        // Reviewed: rejected, then accepted.
+        QSettings{}.setValue("plugins/agents/settings/reviewEdits", true);
+        chat.send("write " + file + " rejected");
+        QTRY_VERIFY(rowOf(transcript, "edit") >= 0);
+        auto edit{static_cast<qint32>(rowOf(transcript, "edit"))};
+        QCOMPARE(transcript.items().at(edit).status, QString("pending"));
+        QCOMPARE(transcript.items().at(edit).detail, QString("+1 \u22123"));
+        chat.rejectEdit(edit);
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QVERIFY(transcript.items().at(rowOf(transcript, "agent")).text.startsWith("write: error"));
+        chat.send("write " + file + " accepted");
+        QTRY_COMPARE(transcript.items().at(rowOf(transcript, "edit")).status, QString("pending"));
+        edit = static_cast<qint32>(rowOf(transcript, "edit"));
+        chat.acceptEdit(edit);
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("write: ok"));
+        QFile reader{file};
+        QVERIFY(reader.open(QIODevice::ReadOnly));
+        QCOMPARE(reader.readAll(), QByteArray("accepted\n"));
+
+        // Not reviewed: written at once.
+        QSettings{}.setValue("plugins/agents/settings/reviewEdits", false);
+        chat.send("write " + file + " direct");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "edit")).status, QString("accepted"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("write: ok"));
+
+        chat.send("terminal");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("exit 0: one\ntwo\n"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "tool")).detail, QString("$ printf one\\ntwo\\n\none\ntwo\n"));
     }
 
     void saysWhyAnAgentDidNotStart()

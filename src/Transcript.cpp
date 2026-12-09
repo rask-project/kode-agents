@@ -23,12 +23,26 @@ QString toolContent(const QJsonArray &content)
             parts.append(contentText(item.value(u"content"_s).toObject()));
         } else if (type == u"diff"_s) {
             parts.append(item.value(u"path"_s).toString());
-        } else if (type == u"terminal"_s) {
-            parts.append(QObject::tr("(a terminal)"));
         }
     }
     parts.removeAll(QString{});
     return parts.join(u'\n');
+}
+
+QString terminalOf(const QJsonArray &content)
+{
+    const auto found{std::ranges::find_if(content, [](const auto &value) {
+        return value.toObject().value(u"type"_s).toString() == u"terminal"_s;
+    })};
+    return found == content.end() ? QString{} : (*found).toObject().value(u"terminalId"_s).toString();
+}
+
+// A terminal's last lines, for a tool call's detail.
+QString tail(const QString &output)
+{
+    constexpr qsizetype shown{40};
+    const QStringList lines{output.split(u'\n')};
+    return lines.size() <= shown ? output : lines.mid(lines.size() - shown).join(u'\n');
 }
 
 QString firstLocation(const QJsonArray &locations)
@@ -187,23 +201,63 @@ QVariant Transcript::answerPermission(qint32 row, const QString &name)
     return m_items.at(row).requestId;
 }
 
-QVariantList Transcript::cancelTurn()
+void Transcript::addEdit(const QVariant &requestId, const QString &path, const QString &summary, bool review)
 {
-    QVariantList requests;
+    Item edit{itemOf(u"edit"_s)};
+    edit.requestId = requestId;
+    edit.title = path;
+    edit.detail = summary;
+    edit.status = review ? u"pending"_s : u"accepted"_s;
+    append(std::move(edit));
+}
+
+QVariant Transcript::answerEdit(qint32 row, bool accepted)
+{
+    if (row < 0 || row >= m_items.size() || m_items.at(row).kind != u"edit"_s ||
+        m_items.at(row).status != u"pending"_s) {
+        return {};
+    }
+    m_items[row].status = accepted ? u"accepted"_s : u"rejected"_s;
+    changed(row);
+    return m_items.at(row).requestId;
+}
+
+QVariant Transcript::requestIdAt(qint32 row) const
+{
+    return row < 0 || row >= m_items.size() ? QVariant{} : m_items.at(row).requestId;
+}
+
+void Transcript::setTerminalOutput(const QString &id, const QString &output)
+{
+    for (qsizetype row{0}; row < m_items.size(); ++row) {
+        if (m_items.at(row).kind == u"tool"_s && m_items.at(row).terminal == id) {
+            m_items[row].detail = tail(output);
+            changed(row);
+        }
+    }
+}
+
+Transcript::Cancelled Transcript::cancelTurn()
+{
+    Cancelled cancelled;
     for (qsizetype row{0}; row < m_items.size(); ++row) {
         Item &item{m_items[row]};
         const bool running{item.kind == u"tool"_s && !settled(item.status)};
         const bool asking{item.kind == u"permission"_s && item.status == u"pending"_s};
-        if (!running && !asking) {
+        const bool reviewing{item.kind == u"edit"_s && item.status == u"pending"_s};
+        if (!running && !asking && !reviewing) {
             continue;
         }
         if (asking) {
-            requests.append(item.requestId);
+            cancelled.permissions.append(item.requestId);
+        }
+        if (reviewing) {
+            cancelled.edits.append(item.requestId);
         }
         item.status = u"cancelled"_s;
         changed(row);
     }
-    return requests;
+    return cancelled;
 }
 
 void Transcript::clear()
@@ -262,7 +316,11 @@ void Transcript::updateTool(const QJsonObject &update, bool added)
         item.status = update.value(u"status"_s).toString();
     }
     if (update.value(u"content"_s).isArray()) {
-        item.detail = toolContent(update.value(u"content"_s).toArray());
+        const QJsonArray content(update.value(u"content"_s).toArray());
+        item.terminal = terminalOf(content);
+        if (item.terminal.isEmpty()) {
+            item.detail = toolContent(content);
+        }
     }
     if (item.detail.isEmpty() && update.value(u"locations"_s).isArray()) {
         item.detail = firstLocation(update.value(u"locations"_s).toArray());

@@ -175,7 +175,7 @@ Item {
                     id: view
 
                     width: parent.width
-                    sourceComponent: row.kind === "user" ? userView : row.kind === "agent" ? agentView : row.kind === "thought" ? thoughtView : row.kind === "tool" ? toolView : row.kind === "plan" ? planView : row.kind === "permission" ? permissionView : row.kind === "stats" ? statsView : noticeView
+                    sourceComponent: row.kind === "user" ? userView : row.kind === "agent" ? agentView : row.kind === "thought" ? thoughtView : row.kind === "tool" ? toolView : row.kind === "plan" ? planView : row.kind === "permission" ? permissionView : row.kind === "edit" ? editView : row.kind === "stats" ? statsView : noticeView
                 }
 
                 Component {
@@ -275,7 +275,8 @@ Item {
                             Layout.fillWidth: true
                             Layout.leftMargin: 19
                             visible: row.detail !== ""
-                            text: row.detail
+                            // A command's last lines while closed; a tool's first ones.
+                            text: row.open || row.toolKind !== "execute" ? row.detail : row.detail.split("\n").filter(line => line !== "").slice(-4).join("\n")
                             wrapMode: Text.Wrap
                             elide: Text.ElideRight
                             maximumLineCount: row.open ? 10000 : 3
@@ -377,6 +378,88 @@ Item {
                             Label {
                                 visible: row.status !== "pending"
                                 text: row.status === "answered" ? row.text : qsTr("Cancelled")
+                                font.pixelSize: 11
+                                color: SystemColors.secondaryLabel
+                            }
+                        }
+                    }
+                }
+
+                Component {
+                    id: editView
+
+                    Rectangle {
+                        implicitHeight: edit.implicitHeight + 16
+                        radius: 8
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Qt.alpha(SystemColors.label, row.status === "pending" ? 0.2 : 0.1)
+
+                        ColumnLayout {
+                            id: edit
+
+                            x: 8
+                            y: 8
+                            width: parent.width - 16
+                            spacing: 6
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                IconImage {
+                                    name: "pencil.line"
+                                    sourceSize.width: 13
+                                    sourceSize.height: 13
+                                    color: SystemColors.secondaryLabel
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: row.title.split("/").pop()
+                                    elide: Text.ElideMiddle
+                                    font.pixelSize: 12
+                                    font.weight: Font.Medium
+
+                                    HelpTag {
+                                        text: row.title
+                                    }
+                                }
+                                Label {
+                                    text: row.detail
+                                    font.family: "Menlo"
+                                    font.pixelSize: 10
+                                    color: SystemColors.secondaryLabel
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: row.status === "pending"
+                                spacing: 6
+
+                                Button {
+                                    text: qsTr("Review")
+                                    onClicked: conversation.chat.reviewEdit(row.index)
+
+                                    HelpTag {
+                                        text: qsTr("Show the change in Kode's diff view")
+                                    }
+                                }
+                                Item {
+                                    Layout.fillWidth: true
+                                }
+                                Button {
+                                    text: qsTr("Reject")
+                                    onClicked: conversation.chat.rejectEdit(row.index)
+                                }
+                                Button {
+                                    text: qsTr("Accept")
+                                    highlighted: true
+                                    onClicked: conversation.chat.acceptEdit(row.index)
+                                }
+                            }
+                            Label {
+                                visible: row.status !== "pending"
+                                text: row.status === "accepted" ? qsTr("Accepted") : row.status === "rejected" ? qsTr("Rejected") : qsTr("Cancelled")
                                 font.pixelSize: 11
                                 color: SystemColors.secondaryLabel
                             }

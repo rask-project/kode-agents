@@ -1,6 +1,8 @@
 #pragma once
 
 #include "AgentConnection.h"
+#include "SessionOptions.h"
+#include "Terminal.h"
 #include "Transcript.h"
 
 #include <QElapsedTimer>
@@ -10,6 +12,9 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <QPointer>
+
+#include <memory>
+#include <vector>
 
 namespace kode::sdk
 {
@@ -85,10 +90,16 @@ public:
     Q_INVOKABLE void setOption(const QString &id, const QString &value);
     // The commands the prompt being typed may complete.
     [[nodiscard]] Q_INVOKABLE QVariantList commandsMatching(const QString &text) const;
+    // The edit of the transcript's `row`: shown in Kode's diff view, made, or refused.
+    Q_INVOKABLE void reviewEdit(qint32 row) const;
+    Q_INVOKABLE void acceptEdit(qint32 row);
+    Q_INVOKABLE void rejectEdit(qint32 row);
 
     // From the connection: a session/update's `update`, a session/request_permission.
     void sessionUpdate(const QJsonObject &update);
     void permissionRequested(const QVariant &id, const QJsonObject &request);
+    // From the connection: fs/* and terminal/*.
+    void clientRequest(const QVariant &id, const QString &method, const QJsonObject &params);
 
 signals:
     void stateChanged();
@@ -112,14 +123,34 @@ private:
     void setState(const QString &state, const QString &error = {});
     void setTitle(const QString &title);
     void remember();
+    // A file the agent writes, until it is made or refused.
+    struct PendingWrite {
+        QVariant requestId;
+        QUrl url;
+        QString before;
+        QString after;
+    };
+
+    void readFile(const QVariant &id, const QJsonObject &params);
+    void writeFile(const QVariant &id, const QJsonObject &params);
+    void write(const PendingWrite &pending);
+    void terminalRequest(const QVariant &id, const QString &method, const QJsonObject &params);
+    void createTerminal(const QVariant &id, const QJsonObject &params);
+    void respond(const QVariant &id, const QJsonValue &result) const;
+    void refuse(const QVariant &id, const QString &message) const;
+    [[nodiscard]] Terminal *terminal(const QString &id) const;
     [[nodiscard]] sdk::JsonRpc *rpc() const;
     [[nodiscard]] QString cwd() const;
 
     QPointer<AgentConnection> m_connection;
+    std::vector<std::unique_ptr<Terminal>> m_terminals;
     Transcript m_transcript;
     QElapsedTimer m_turn;
+    // The turn's writing, timed by m_turn.
+    WritingMeter m_writing;
     QVariantList m_options;
     QVariantList m_commands;
+    QList<PendingWrite> m_writes;
     QUrl m_folder;
     QString m_state;
     QString m_error;
@@ -128,10 +159,7 @@ private:
     // The session to load; empty: a new one.
     QString m_loadId;
     QString m_usage;
-    // The turn's: the characters the agent wrote, when it first and last wrote (m_turn's ms).
-    qint64 m_written{0};
-    qint64 m_firstWriting{-1};
-    qint64 m_lastWriting{0};
+    qint32 m_terminalSerial{0};
     bool m_opening{false};
 };
 

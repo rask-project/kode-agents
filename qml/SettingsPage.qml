@@ -55,6 +55,21 @@ ColumnLayout {
         }
     }
 
+    FormGroup {
+        Layout.fillWidth: true
+
+        FormRow {
+            label: qsTr("Review the agents' edits")
+            detail: qsTr("A change waits in the Agent page until you accept it; Review shows it in the diff view.")
+            showSeparator: false
+
+            Switch {
+                checked: ConfiguredAgents.reviewEdits
+                onToggled: ConfiguredAgents.reviewEdits = checked
+            }
+        }
+    }
+
     RowLayout {
         Layout.fillWidth: true
         spacing: 10

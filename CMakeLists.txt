@@ -18,6 +18,8 @@ add_library(agents_core STATIC
     # src
     src/AgentConfig.h
     src/AgentConfig.cpp
+    src/ClientFiles.h
+    src/ClientFiles.cpp
     src/Registry.h
     src/Registry.cpp
     src/SessionOptions.h
@@ -49,6 +51,8 @@ kode_add_plugin(kodeplugin_agents
         src/Chat.cpp
         src/ChatTabs.h
         src/ChatTabs.cpp
+        src/Terminal.h
+        src/Terminal.cpp
         src/Chats.h
         src/Chats.cpp
         src/ConfiguredAgents.h

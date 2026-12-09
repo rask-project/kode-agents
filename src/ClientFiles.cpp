@@ -1,0 +1,99 @@
+#include "ClientFiles.h"
+
+#include <QByteArray>
+
+#include <algorithm>
+
+using namespace Qt::StringLiterals;
+
+namespace kode::plugins::agents
+{
+namespace
+{
+
+// Where each line starts in `text`, and its end as the last.
+QList<qint64> lineStarts(const QString &text)
+{
+    QList<qint64> starts{0};
+    for (qsizetype at{text.indexOf(u'\n')}; at >= 0; at = text.indexOf(u'\n', at + 1)) {
+        starts.append(at + 1);
+    }
+    if (starts.constLast() != text.size()) {
+        starts.append(text.size());
+    }
+    return starts;
+}
+
+qint64 startOf(const QList<qint64> &starts, qint64 line)
+{
+    return starts.at(std::clamp<qsizetype>(line, 0, starts.size() - 1));
+}
+
+} // namespace
+
+QUrl fileUrl(const QUrl &folder, const QString &path)
+{
+    if (folder.isEmpty() || folder.isLocalFile()) {
+        return QUrl::fromLocalFile(path);
+    }
+    QUrl url{folder};
+    url.setPath(path);
+    return url;
+}
+
+QString linesOf(const QString &text, qint64 line, qint64 limit)
+{
+    if (line <= 1 && limit <= 0) {
+        return text;
+    }
+    const QList<qint64> starts{lineStarts(text)};
+    const qint64 first{std::max<qint64>(line, 1) - 1};
+    const qint64 last{limit <= 0 ? starts.size() : first + limit};
+    const qint64 from{startOf(starts, first)};
+    return text.mid(from, startOf(starts, last) - from);
+}
+
+QList<TextEdit> editsFor(const QString &before, const QString &after, const QList<LineRun> &runs)
+{
+    const QList<qint64> beforeStarts{lineStarts(before)};
+    const QList<qint64> afterStarts{lineStarts(after)};
+    QList<TextEdit> edits;
+    edits.reserve(runs.size());
+    std::ranges::transform(runs, std::back_inserter(edits), [&](const LineRun &run) {
+        const qint64 from{startOf(beforeStarts, run.before)};
+        const qint64 to{startOf(beforeStarts, run.before + run.beforeCount)};
+        const qint64 textFrom{startOf(afterStarts, run.after)};
+        const qint64 textTo{startOf(afterStarts, run.after + run.afterCount)};
+        return TextEdit{.position = from, .count = to - from, .text = after.mid(textFrom, textTo - textFrom)};
+    });
+    return edits;
+}
+
+QString changeSummary(const QList<LineRun> &runs)
+{
+    qint64 added{0};
+    qint64 removed{0};
+    for (const LineRun &run : runs) {
+        added += run.afterCount;
+        removed += run.beforeCount;
+    }
+    return u"+%1 −%2"_s.arg(added).arg(removed);
+}
+
+bool keepWithin(QByteArray &output, qint64 limit)
+{
+    if (limit <= 0 || output.size() <= limit) {
+        return false;
+    }
+    qsizetype drop{output.size() - limit};
+    // Not inside a character: its continuation bytes are 10xxxxxx.
+    constexpr quint8 continuationMask{0xC0U};
+    constexpr quint8 continuation{0x80U};
+    while (drop < output.size() && (static_cast<quint8>(output.at(drop)) & continuationMask) == continuation) {
+        ++drop;
+    }
+    output.remove(0, drop);
+    return true;
+}
+
+} // namespace kode::plugins::agents

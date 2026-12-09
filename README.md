@@ -18,7 +18,14 @@ Markdown plugin), thoughts, tool calls, the plan, permission requests as
 buttons, Stop, past sessions; the session's settings the agent offers
 (model, mode, thought level: its config options), its `/` commands
 completed as they are typed, the context in use and the cost, each turn's
-time and tokens (the agent's count when it tells it, else estimated).
+time and tokens (the agent's count when it tells it, else estimated; the
+rate timed only while it writes).
+
+Stage A3 (under way): Kode answers the agent's files and commands — reading
+the open document as edited (else the file), its edits waiting in the page
+for Accept (Review shows them in Kode's diff view; into an open document as
+one undo step, else written), its commands run where the folder is, their
+output in the tool call.
 
 ## Building
 
@@ -65,6 +72,8 @@ publishes the zip and its SHA-256 on a GitHub Release.
   the draft being edited, kept by Save.
 - `src/SessionOptions`: config options, modes, commands, usage and a
   turn's line from the ACP's JSON (pure).
+- `src/ClientFiles`: paths, lines, edits from a diff, an output's limit
+  (pure); `src/Terminal`: an agent's command (`terminal/*`).
 - `src/Transcript`: a session's conversation from its `session/update`s
   (pure); `src/AgentConnection`: an agent's process for a folder and the
   ACP over its stdio, shared by its sessions; `src/Chat`: one session;
@@ -74,7 +83,7 @@ publishes the zip and its SHA-256 on a GitHub Release.
   consent; `qml/AgentPage.qml`: the tabs and the agents to pick;
   `qml/Conversation.qml`: a tab's conversation; `qml/AgentIcon.qml`.
 - `tests/`: `tst_registry` (the parsing), `tst_agentconfig`,
-  `tst_transcript`, `tst_sessionoptions`, `tst_chat` (against `acp-standin`, a stand-in agent).
+  `tst_transcript`, `tst_sessionoptions`, `tst_clientfiles`, `tst_chat` (against `acp-standin`, a stand-in agent).
 - `tools/fetch-sdk.sh`: Kode's SDK from its releases.
 - `.github/workflows/`: `ci.yml` (build, tests, qmllint, the zip as an
   artifact) and `release.yml` (a `v*` tag: the zip on a GitHub Release).

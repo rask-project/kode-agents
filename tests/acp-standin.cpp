@@ -70,9 +70,68 @@ QJsonObject next()
     return QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
 }
 
+// A request to the client, its answer.
+QJsonObject ask(qint32 id, const QString &method, const QJsonObject &params)
+{
+    QJsonObject withSession{params};
+    withSession.insert("sessionId", "s1");
+    send({{"id", id}, {"method", method}, {"params", withSession}});
+    QJsonObject answer{next()};
+    while (answer.value("id").toInt() != id || answer.contains("method")) {
+        answer = next();
+    }
+    return answer;
+}
+
+QString outcome(const QJsonObject &answer)
+{
+    return answer.contains("error") ? "error: " + answer.value("error")["message"].toString() : "ok";
+}
+
+// "read PATH", "write PATH TEXT", "terminal": the client's files and terminals.
+bool client(const QString &text)
+{
+    const QStringList words{text.split(' ')};
+    if (words.first() == "read") {
+        const QJsonObject answer{ask(200, "fs/read_text_file", {{"path", words.at(1)}, {"line", 2}, {"limit", 1}})};
+        say("agent_message_chunk", "read: " + answer.value("result")["content"].toString());
+        return true;
+    }
+    if (words.first() == "write") {
+        const QJsonObject answer{
+            ask(201, "fs/write_text_file", {{"path", words.at(1)}, {"content", words.mid(2).join(' ') + "\n"}})
+        };
+        say("agent_message_chunk", "write: " + outcome(answer));
+        return true;
+    }
+    if (words.first() == "terminal") {
+        const QString terminal{ask(202, "terminal/create", {{"command", "printf"}, {"args", QJsonArray{"one\\ntwo\\n"}}}
+        )
+                                   .value("result")["terminalId"]
+                                   .toString()};
+        update(
+            {{"sessionUpdate", "tool_call"},
+             {"toolCallId", "t3"},
+             {"title", "printf"},
+             {"kind", "execute"},
+             {"content", QJsonArray{QJsonObject{{"type", "terminal"}, {"terminalId", terminal}}}}}
+        );
+        const QJsonObject exit{ask(203, "terminal/wait_for_exit", {{"terminalId", terminal}})};
+        const QJsonObject output{ask(204, "terminal/output", {{"terminalId", terminal}})};
+        ask(205, "terminal/release", {{"terminalId", terminal}});
+        say("agent_message_chunk",
+            QString{"exit %1: %2"}
+                .arg(exit.value("result")["exitCode"].toInt())
+                .arg(output.value("result")["output"].toString()));
+        return true;
+    }
+    return false;
+}
+
 void prompt(const QJsonValue &id, const QString &text)
 {
-    if (text == "permission") {
+    if (client(text)) {
+    } else if (text == "permission") {
         send(
             {{"id", 100},
              {"method", "session/request_permission"},

@@ -11,6 +11,8 @@ namespace kode::plugins::agents
 
 // The setting the agents are kept in (Kode's plugins/<id>/settings, as Plugin.setSetting's).
 inline constexpr auto agentsKey = "plugins/agents/settings/agents";
+// Whether the agents' edits wait for the user's review (on unless turned off).
+inline constexpr auto reviewEditsKey = "plugins/agents/settings/reviewEdits";
 
 // An agent the user configured (docs/AGENTS.md, stage A1): how Kode starts
 // it. `templateId` names the registry's entry it was filled from, empty for

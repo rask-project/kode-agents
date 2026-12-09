@@ -21,7 +21,7 @@ target_link_libraries(acp-standin PRIVATE Qt6::Core)
 set_target_properties(acp-standin PROPERTIES MACOSX_BUNDLE OFF)
 
 qt_add_executable(tst_chat tst_chat.cpp ../src/AgentConnection.h ../src/AgentConnection.cpp ../src/Chat.h ../src/Chat.cpp
-    ../src/ChatTabs.h ../src/ChatTabs.cpp)
+    ../src/ChatTabs.h ../src/ChatTabs.cpp ../src/Terminal.h ../src/Terminal.cpp)
 target_link_libraries(tst_chat PRIVATE agents_core KodeSdk::Sdk Qt6::Qml Qt6::Test)
 target_compile_definitions(tst_chat PRIVATE STANDIN="$<TARGET_FILE:acp-standin>")
 target_compile_options(tst_chat PRIVATE -fno-exceptions)
@@ -34,3 +34,9 @@ target_link_libraries(tst_sessionoptions PRIVATE agents_core Qt6::Test)
 target_compile_options(tst_sessionoptions PRIVATE -fno-exceptions)
 add_test(NAME tst_sessionoptions COMMAND tst_sessionoptions)
 set_tests_properties(tst_sessionoptions PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+qt_add_executable(tst_clientfiles tst_clientfiles.cpp)
+target_link_libraries(tst_clientfiles PRIVATE agents_core Qt6::Test)
+target_compile_options(tst_clientfiles PRIVATE -fno-exceptions)
+add_test(NAME tst_clientfiles COMMAND tst_clientfiles)
+set_tests_properties(tst_clientfiles PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

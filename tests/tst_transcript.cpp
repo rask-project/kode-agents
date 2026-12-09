@@ -99,7 +99,7 @@ private slots:
         transcript.addPermission(8, update(R"({"toolCallId": "t1", "title": "Run make"})"), options);
         QCOMPARE(transcript.answerPermission(1, "Allow"), QVariant{7});
         QCOMPARE(transcript.answerPermission(1, "Allow"), QVariant{});
-        QCOMPARE(transcript.cancelTurn(), QVariantList{8});
+        QCOMPARE(transcript.cancelTurn().permissions, QVariantList{8});
         QCOMPARE(transcript.items().at(0).status, QString("cancelled"));
         QCOMPARE(transcript.items().at(1).status, QString("answered"));
     }

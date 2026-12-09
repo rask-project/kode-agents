@@ -23,6 +23,8 @@ class ConfiguredAgents : public QAbstractListModel
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
+    // The agents' edits wait for the user's review in the Agent page.
+    Q_PROPERTY(bool reviewEdits READ reviewEdits WRITE setReviewEdits NOTIFY reviewEditsChanged)
     Q_PROPERTY(bool editing READ isEditing NOTIFY editingChanged)
     // The row the draft came from; -1 for a new agent.
     Q_PROPERTY(qint32 editedRow READ editedRow NOTIFY editingChanged)
@@ -88,7 +90,11 @@ public:
     // Remove the row the draft came from and stop editing.
     Q_INVOKABLE void removeEdited();
 
+    [[nodiscard]] bool reviewEdits() const;
+    void setReviewEdits(bool review);
+
 signals:
+    void reviewEditsChanged();
     void editingChanged();
     void draftChanged();
     void executableStatusChanged();

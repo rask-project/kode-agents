@@ -1,9 +1,14 @@
 #include "Chat.h"
 
 #include "AgentConfig.h"
+#include "ClientFiles.h"
 #include "SessionOptions.h"
 
+#include <Kode/Sdk/Diff.h>
+#include <Kode/Sdk/DocumentRef.h>
+#include <Kode/Sdk/Files.h>
 #include <Kode/Sdk/JsonRpc.h>
+#include <Kode/Sdk/Workspace.h>
 
 #include <QDateTime>
 #include <QDir>
@@ -23,8 +28,33 @@ namespace
 // The folders' past sessions: a JSON object, each folder's URL to its sessions, newest first.
 constexpr auto kSessionsKey = "plugins/agents/settings/sessions";
 constexpr qsizetype kSessionsKept{20};
+constexpr qint64 kRefused{-32000};
+constexpr qint64 kInvalidParams{-32602};
 // The ACP's error for a session the agent needs a sign-in for.
 constexpr qint64 kAuthRequired{-32000};
+
+// The document open on `url` with its text read; none: the file is read or written.
+sdk::DocumentRef *openDocument(const QUrl &url)
+{
+    const sdk::Workspace *const workspace{sdk::Workspace::shared()};
+    sdk::DocumentRef *const document{workspace == nullptr ? nullptr : workspace->document(url)};
+    return document == nullptr || document->loading() ? nullptr : document;
+}
+
+QList<LineRun> runsOf(const QList<sdk::LineChange> &changes)
+{
+    QList<LineRun> runs;
+    runs.reserve(changes.size());
+    std::ranges::transform(changes, std::back_inserter(runs), [](const sdk::LineChange &change) {
+        return LineRun{
+            .before = change.before,
+            .beforeCount = change.beforeCount,
+            .after = change.after,
+            .afterCount = change.afterCount,
+        };
+    });
+    return runs;
+}
 
 QJsonObject allSessions()
 {
@@ -174,9 +204,7 @@ void Chat::send(const QString &text)
     }
     setState(u"busy"_s);
     m_turn.start();
-    m_written = 0;
-    m_firstWriting = -1;
-    m_lastWriting = 0;
+    m_writing.reset();
     const QJsonObject params{
         {u"sessionId"_s, m_sessionId},
         {u"prompt"_s, QJsonArray{QJsonObject{{u"type"_s, u"text"_s}, {u"text"_s, text}}}},
@@ -206,8 +234,12 @@ void Chat::cancel()
     }
     connection->notify(u"session/cancel"_s, QJsonObject{{u"sessionId"_s, m_sessionId}});
     const QJsonObject cancelled{{u"outcome"_s, QJsonObject{{u"outcome"_s, u"cancelled"_s}}}};
-    for (const QVariant &id : m_transcript.cancelTurn()) {
+    const Transcript::Cancelled left{m_transcript.cancelTurn()};
+    for (const QVariant &id : left.permissions) {
         connection->respond(QJsonValue::fromVariant(id), cancelled);
+    }
+    for (const QVariant &id : left.edits) {
+        refuse(id, tr("The turn was stopped."));
     }
 }
 
@@ -331,26 +363,19 @@ void Chat::countWriting(const QJsonObject &update)
     if (m_state != u"busy"_s || (kind != u"agent_message_chunk"_s && kind != u"agent_thought_chunk"_s)) {
         return;
     }
-    const qint64 now{m_turn.elapsed()};
-    if (m_firstWriting < 0) {
-        m_firstWriting = now;
-    }
-    m_lastWriting = now;
-    m_written += contentText(update.value(u"content"_s).toObject()).size();
+    m_writing.add(m_turn.elapsed(), contentText(update.value(u"content"_s).toObject()).size());
 }
 
 void Chat::turnEnded(const QJsonObject &result)
 {
-    // The ACP's draft: the turn's tokens, when the agent tells them; else ~4 characters a token.
-    constexpr qint64 charactersPerToken{4};
+    // The ACP's draft: the turn's tokens, when the agent tells them.
     const QJsonObject usage{result.value(u"usage"_s).toObject()};
     const bool told{usage.contains(u"outputTokens"_s)};
     const qint64 tokens{
         told ? usage.value(u"outputTokens"_s).toInteger() + usage.value(u"thoughtTokens"_s).toInteger()
-             : (m_written + charactersPerToken - 1) / charactersPerToken
+             : estimatedTokens(m_writing.characters())
     };
-    const qint64 writing{m_firstWriting < 0 ? 0 : m_lastWriting - m_firstWriting};
-    m_transcript.addStats(turnStats(m_turn.elapsed(), writing, tokens, !told));
+    m_transcript.addStats(turnStats(m_turn.elapsed(), tokens, !told, m_writing.rate(tokens)));
 }
 
 void Chat::sessionUpdate(const QJsonObject &update)
@@ -365,6 +390,208 @@ void Chat::sessionUpdate(const QJsonObject &update)
 void Chat::permissionRequested(const QVariant &id, const QJsonObject &request)
 {
     m_transcript.addPermission(id, request.value(u"toolCall"_s).toObject(), request.value(u"options"_s).toArray());
+}
+
+void Chat::clientRequest(const QVariant &id, const QString &method, const QJsonObject &params)
+{
+    if (method == u"fs/read_text_file"_s) {
+        readFile(id, params);
+    } else if (method == u"fs/write_text_file"_s) {
+        writeFile(id, params);
+    } else {
+        terminalRequest(id, method, params);
+    }
+}
+
+void Chat::readFile(const QVariant &id, const QJsonObject &params)
+{
+    const QUrl url{fileUrl(m_folder, params.value(u"path"_s).toString())};
+    const qint64 line{params.value(u"line"_s).toInteger()};
+    const qint64 limit{params.value(u"limit"_s).toInteger()};
+    // An open document as edited, else the file.
+    if (const sdk::DocumentRef *const document{openDocument(url)}; document != nullptr) {
+        respond(id, QJsonObject{{u"content"_s, linesOf(document->text(), line, limit)}});
+        return;
+    }
+    sdk::Files::read(url, this, [this, id, line, limit](std::expected<QByteArray, QString> bytes) {
+        if (!bytes) {
+            refuse(id, bytes.error());
+            return;
+        }
+        respond(id, QJsonObject{{u"content"_s, linesOf(QString::fromUtf8(*bytes), line, limit)}});
+    });
+}
+
+void Chat::writeFile(const QVariant &id, const QJsonObject &params)
+{
+    const QString path{params.value(u"path"_s).toString()};
+    PendingWrite pending{
+        .requestId = id,
+        .url = fileUrl(m_folder, path),
+        .before = {},
+        .after = params.value(u"content"_s).toString(),
+    };
+    const auto review{[this, path](const PendingWrite &write) {
+        const QString before{write.before};
+        const QString after{write.after};
+        sdk::Diff::lines(before, after, this, [this, path, write](const QList<sdk::LineChange> &changes) {
+            const QList<LineRun> runs{runsOf(changes)};
+            const bool asks{QSettings{}.value(reviewEditsKey, true).toBool()};
+            m_transcript.addEdit(write.requestId, path, changeSummary(runs), asks);
+            if (!asks) {
+                this->write(write);
+                return;
+            }
+            m_writes.append(write);
+        });
+    }};
+    if (const sdk::DocumentRef *const document{openDocument(pending.url)}; document != nullptr) {
+        pending.before = document->text();
+        review(std::move(pending));
+        return;
+    }
+    // A new file is written from nothing.
+    sdk::Files::read(pending.url, this, [pending, review](std::expected<QByteArray, QString> bytes) mutable {
+        pending.before = bytes ? QString::fromUtf8(*bytes) : QString{};
+        review(std::move(pending));
+    });
+}
+
+void Chat::reviewEdit(qint32 row) const
+{
+    const QVariant id{m_transcript.requestIdAt(row)};
+    const auto found{std::ranges::find(m_writes, id, &PendingWrite::requestId)};
+    sdk::Workspace *const workspace{sdk::Workspace::shared()};
+    if (found == m_writes.end() || workspace == nullptr) {
+        return;
+    }
+    workspace->compare(found->url, found->before, found->after, {tr("Now"), agentName()});
+}
+
+void Chat::acceptEdit(qint32 row)
+{
+    const QVariant id{m_transcript.answerEdit(row, true)};
+    const auto found{std::ranges::find(m_writes, id, &PendingWrite::requestId)};
+    if (!id.isValid() || found == m_writes.end()) {
+        return;
+    }
+    const PendingWrite pending{std::move(*found)};
+    m_writes.erase(found);
+    write(pending);
+}
+
+void Chat::rejectEdit(qint32 row)
+{
+    const QVariant id{m_transcript.answerEdit(row, false)};
+    if (!id.isValid()) {
+        return;
+    }
+    m_writes.removeIf([&id](const PendingWrite &pending) { return pending.requestId == id; });
+    refuse(id, tr("The user rejected the change."));
+}
+
+void Chat::write(const PendingWrite &pending)
+{
+    sdk::DocumentRef *const document{openDocument(pending.url)};
+    if (document == nullptr) {
+        sdk::Files::write(
+            pending.url,
+            pending.after.toUtf8(),
+            this,
+            [this, pending](std::expected<void, QString> done) {
+                if (!done) {
+                    refuse(pending.requestId, done.error());
+                    return;
+                }
+                respond(pending.requestId, QJsonObject{});
+            }
+        );
+        return;
+    }
+    // Into the open document, as one undo step: only the lines that change.
+    const QString now{document->text()};
+    const qint64 version{document->version()};
+    const QPointer<sdk::DocumentRef> target{document};
+    sdk::Diff::lines(
+        now,
+        pending.after,
+        this,
+        [this, pending, now, version, target](const QList<sdk::LineChange> &changes) {
+            const QList<LineRun> runs{runsOf(changes)};
+            QList<sdk::Edit> edits;
+            std::ranges::transform(
+                editsFor(now, pending.after, runs),
+                std::back_inserter(edits),
+                [](const TextEdit &edit) {
+                    return sdk::Edit{.position = edit.position, .count = edit.count, .text = edit.text};
+                }
+            );
+            if (target == nullptr || !target->applyEdits(edits, version)) {
+                refuse(pending.requestId, tr("The document changed meanwhile."));
+                return;
+            }
+            respond(pending.requestId, QJsonObject{});
+        }
+    );
+}
+
+void Chat::terminalRequest(const QVariant &id, const QString &method, const QJsonObject &params)
+{
+    if (method == u"terminal/create"_s) {
+        createTerminal(id, params);
+        return;
+    }
+    const QString terminalId{params.value(u"terminalId"_s).toString()};
+    Terminal *const found{terminal(terminalId)};
+    if (found == nullptr) {
+        if (const sdk::JsonRpc *const connection{rpc()}; connection != nullptr) {
+            rpc()->respondError(QJsonValue::fromVariant(id), kInvalidParams, tr("No terminal %1.").arg(terminalId));
+        }
+        return;
+    }
+    if (method == u"terminal/output"_s) {
+        respond(id, found->outputAnswer());
+    } else if (method == u"terminal/wait_for_exit"_s) {
+        found->whenExited([this, id](const QJsonObject &status) { respond(id, status); });
+    } else if (method == u"terminal/kill"_s) {
+        found->kill();
+        respond(id, QJsonObject{});
+    } else if (method == u"terminal/release"_s) {
+        std::erase_if(m_terminals, [found](const auto &terminal) { return terminal.get() == found; });
+        respond(id, QJsonObject{});
+    }
+}
+
+void Chat::createTerminal(const QVariant &id, const QJsonObject &params)
+{
+    const QString terminalId{u"term-%1"_s.arg(++m_terminalSerial)};
+    auto terminal{std::make_unique<Terminal>(terminalId, params, m_folder)};
+    const Terminal *const made{terminal.get()};
+    connect(terminal.get(), &Terminal::outputChanged, this, [this, made]() {
+        m_transcript.setTerminalOutput(made->id(), u"$ "_s + made->commandLine() + u"\n"_s + made->output());
+    });
+    m_terminals.emplace_back(std::move(terminal));
+    respond(id, QJsonObject{{u"terminalId"_s, terminalId}});
+}
+
+Terminal *Chat::terminal(const QString &id) const
+{
+    const auto found{std::ranges::find_if(m_terminals, [&id](const auto &terminal) { return terminal->id() == id; })};
+    return found == m_terminals.end() ? nullptr : found->get();
+}
+
+void Chat::respond(const QVariant &id, const QJsonValue &result) const
+{
+    if (sdk::JsonRpc *const connection{rpc()}; connection != nullptr) {
+        connection->respond(QJsonValue::fromVariant(id), result);
+    }
+}
+
+void Chat::refuse(const QVariant &id, const QString &message) const
+{
+    if (sdk::JsonRpc *const connection{rpc()}; connection != nullptr) {
+        connection->respondError(QJsonValue::fromVariant(id), kRefused, message);
+    }
 }
 
 void Chat::setTitle(const QString &title)

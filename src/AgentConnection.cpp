@@ -46,8 +46,8 @@ AgentConnection::AgentConnection(AgentConfig agent, const QUrl &folder, QObject 
         {u"protocolVersion"_s, kProtocolVersion},
         {u"clientCapabilities"_s,
          QJsonObject{
-             {u"fs"_s, QJsonObject{{u"readTextFile"_s, false}, {u"writeTextFile"_s, false}}},
-             {u"terminal"_s, false},
+             {u"fs"_s, QJsonObject{{u"readTextFile"_s, true}, {u"writeTextFile"_s, true}}},
+             {u"terminal"_s, true},
          }},
         {u"clientInfo"_s, QJsonObject{{u"name"_s, u"kode"_s}, {u"title"_s, u"Kode"_s}, {u"version"_s, u"1"_s}}},
     };
@@ -102,6 +102,10 @@ void AgentConnection::requested(const QVariant &id, const QString &method, const
     Chat *const chat{m_chats.value(request.value(u"sessionId"_s).toString())};
     if (method == u"session/request_permission"_s && chat != nullptr) {
         chat->permissionRequested(id, request);
+        return;
+    }
+    if ((method.startsWith(u"fs/"_s) || method.startsWith(u"terminal/"_s)) && chat != nullptr) {
+        chat->clientRequest(id, method, request);
         return;
     }
     m_rpc->respondError(QJsonValue::fromVariant(id), kMethodNotFound, tr("Kode does not answer %1 yet.").arg(method));

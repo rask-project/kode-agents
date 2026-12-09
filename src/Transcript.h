@@ -19,16 +19,18 @@ class Transcript : public QAbstractListModel
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
 public:
     enum Role : quint16 {
-        // "user", "agent", "thought", "tool", "plan", "permission", "notice", "stats" (a turn's).
+        // "user", "agent", "thought", "tool", "plan", "permission", "edit" (a file the agent
+        // writes, to review), "notice", "stats" (a turn's).
         KindRole = Qt::UserRole + 1,
         TextRole,
         TitleRole,
         // A tool call's: pending, in_progress, completed, failed, cancelled; a permission's:
-        // pending, answered, cancelled.
+        // pending, answered, cancelled; an edit's: pending, accepted, rejected, cancelled.
         StatusRole,
         // A tool call's kind: read, edit, delete, move, search, execute, think, fetch, other.
         ToolKindRole,
-        // A tool call's content as text: its output, the files it edits.
+        // A tool call's content as text: its output, the files it edits, its terminal's output;
+        // an edit's lines added and removed.
         DetailRole,
         // A plan's entries ({content, priority, status}); a permission's options ({optionId, name, kind}).
         EntriesRole,
@@ -44,6 +46,8 @@ public:
         QString status;
         QString toolKind;
         QString detail;
+        // A tool call's terminal (terminal/create's id).
+        QString terminal;
         QVariantList entries;
     };
 
@@ -65,9 +69,21 @@ public:
     void addPermission(const QVariant &requestId, const QJsonObject &toolCall, const QJsonArray &options);
     // The permission of `row` answered with the option named `name`; its request's id.
     [[nodiscard]] QVariant answerPermission(qint32 row, const QString &name);
-    // The turn stopped: its tool calls still running cancelled, the permissions still asked too;
-    // their request ids.
-    [[nodiscard]] QVariantList cancelTurn();
+    // A file the agent writes (fs/write_text_file's request): its path, its lines changed.
+    void addEdit(const QVariant &requestId, const QString &path, const QString &summary, bool review);
+    // The edit of `row` accepted or rejected; its request's id.
+    [[nodiscard]] QVariant answerEdit(qint32 row, bool accepted);
+    [[nodiscard]] QVariant requestIdAt(qint32 row) const;
+    // The tool calls showing terminal `id`: its output.
+    void setTerminalOutput(const QString &id, const QString &output);
+    // The request ids of what a stopped turn left asking.
+    struct Cancelled {
+        QVariantList permissions;
+        QVariantList edits;
+    };
+    // The turn stopped: its tool calls still running cancelled, the permissions still asked and
+    // the edits still to review too.
+    [[nodiscard]] Cancelled cancelTurn();
     void clear();
 
 signals:

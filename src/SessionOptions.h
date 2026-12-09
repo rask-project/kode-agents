@@ -28,9 +28,34 @@ inline constexpr auto modesOption = "_kode.modes";
 // name's start, those whose name starts so (the best first), else none.
 [[nodiscard]] QVariantList commandsMatching(const QVariantList &commands, const QString &text);
 
-// A turn's line: its duration, the tokens the agent wrote and their rate
-// while it wrote them (`estimated`: counted from its text).
-[[nodiscard]] QString turnStats(qint64 turnMs, qint64 writingMs, qint64 tokens, bool estimated);
+// How fast an agent writes: its text's pieces as they arrive in a turn, timed
+// only within bursts — a gap longer than burstGapMs is a pause (a tool running,
+// a tool call being written, the next request's prompt being read), left out
+// with the piece that ends it.
+class WritingMeter
+{
+public:
+    static constexpr qint64 burstGapMs{750};
+
+    void reset() noexcept { *this = {}; }
+    void add(qint64 atMs, qint64 characters) noexcept;
+    [[nodiscard]] qint64 characters() const noexcept { return m_characters; }
+    // Tokens a second within the bursts, given the turn's tokens (`tokens`, else estimated
+    // from the characters); 0: not measured.
+    [[nodiscard]] double rate(qint64 tokens) const noexcept;
+
+private:
+    qint64 m_lastMs{-1};
+    qint64 m_characters{0};
+    qint64 m_burstCharacters{0};
+    qint64 m_burstMs{0};
+};
+
+// ~4 characters a token, where the agent does not tell its tokens.
+[[nodiscard]] qint64 estimatedTokens(qint64 characters) noexcept;
+// A turn's line: its duration, the tokens the agent wrote (`estimated`: counted from its text)
+// and their rate while it wrote (0: none).
+[[nodiscard]] QString turnStats(qint64 turnMs, qint64 tokens, bool estimated, double rate);
 // The context in use and the session's cost, as usage_update tells them.
 [[nodiscard]] QString contextUsage(qint64 used, qint64 size, double cost, const QString &currency);
 // Tokens as a short count: 950, 12.3k, 1.2M.
