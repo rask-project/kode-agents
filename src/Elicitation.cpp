@@ -188,7 +188,69 @@ void copyBounds(const QJsonObject &property, QVariantMap &field)
     }
 }
 
+QString joined(const QJsonValue &value)
+{
+    if (!value.isArray()) {
+        return value.toString();
+    }
+    QStringList chosen;
+    for (const auto &each : value.toArray()) {
+        chosen.append(each.toString());
+    }
+    return chosen.join(u", "_s);
+}
+
 } // namespace
+
+QVariantList questionFields(const QJsonArray &questions)
+{
+    QVariantList fields;
+    for (qsizetype index{0}; index < questions.size(); ++index) {
+        const QJsonObject question{questions.at(index).toObject()};
+        QVariantList options;
+        for (const auto &value : question.value(u"options"_s).toArray()) {
+            const QString label{value.toObject().value(u"label"_s).toString()};
+            options.append(QVariantMap{{u"value"_s, label}, {u"title"_s, label}});
+        }
+        const QString header{question.value(u"header"_s).toString()};
+        fields.append(QVariantMap{
+            {u"name"_s, QString::number(index)},
+            {u"title"_s, header.isEmpty() ? tr("Question %1").arg(index + 1) : header},
+            {u"description"_s, question.value(u"question"_s).toString()},
+            {u"kind"_s, question.value(u"multiSelect"_s).toBool() ? u"multiple"_s : u"choice"_s},
+            {u"required"_s, false},
+            {u"options"_s, options},
+        });
+        fields.append(QVariantMap{
+            {u"name"_s, QString::number(index) + u".other"_s},
+            {u"title"_s, tr("Other")},
+            {u"description"_s, QString{}},
+            {u"kind"_s, u"text"_s},
+            {u"required"_s, false},
+            {u"options"_s, QVariantList{}},
+        });
+    }
+    return fields;
+}
+
+QJsonObject questionAnswers(const QJsonObject &content, qsizetype questions)
+{
+    QJsonObject answers;
+    for (qsizetype index{0}; index < questions; ++index) {
+        const QString key{QString::number(index)};
+        QStringList parts;
+        if (const QString chosen{joined(content.value(key))}; !chosen.isEmpty()) {
+            parts.append(chosen);
+        }
+        if (const QString other{content.value(key + u".other"_s).toString().trimmed()}; !other.isEmpty()) {
+            parts.append(other);
+        }
+        if (!parts.isEmpty()) {
+            answers.insert(key, parts.join(u", "_s));
+        }
+    }
+    return answers;
+}
 
 QVariantList formFields(const QJsonObject &requestedSchema)
 {

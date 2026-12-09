@@ -53,7 +53,8 @@ conversation — a form from its schema (text, email, link and date fields, a
 choice as radio buttons or a pop-up, numbers within bounds, a check box,
 multiple choices; required fields marked, checked before Accept) or a link
 opened in the browser, the card waiting for `elicitation/complete`; Accept,
-Decline, Cancel; Stop cancels those still open.
+Decline, Cancel; Stop cancels those still open. Qwen Code's questions, asked
+as a permission, show as the same card.
 
 ## Building
 

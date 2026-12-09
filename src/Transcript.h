@@ -69,6 +69,8 @@ public:
         QVariantList entries;
         QVariantMap values;
         QString error;
+        // An elicitation asked as a permission (Qwen Code's questions): the option that answers it.
+        QString answerOption;
         Change change;
     };
 
@@ -112,6 +114,9 @@ public:
     [[nodiscard]] std::optional<Item> pendingElicitation(qint32 row) const;
     void setElicitationValue(qint32 row, const QString &name, const QVariant &value);
     void setElicitationError(qint32 row, const QString &error);
+    // Qwen Code's questions, asked as a permission (session/request_permission with
+    // toolCall._meta.qwenQuestions): an elicitation's card, answered with `answerOption`.
+    [[nodiscard]] static bool asksQuestions(const QJsonObject &toolCall);
     // The elicitation of `row` answered (accepted, declined, cancelled, opened); its request's id.
     [[nodiscard]] QVariant answerElicitation(qint32 row, const QString &status);
     // elicitation/complete: the link it opened is done.

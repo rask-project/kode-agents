@@ -199,8 +199,29 @@ void Transcript::addStats(const QString &text)
     append(std::move(stats));
 }
 
+bool Transcript::asksQuestions(const QJsonObject &toolCall)
+{
+    const QJsonObject meta{toolCall.value(u"_meta"_s).toObject()};
+    return meta.value(u"qwenInteractionKind"_s).toString() == u"user_question"_s &&
+           !meta.value(u"qwenQuestions"_s).toArray().isEmpty();
+}
+
 void Transcript::addPermission(const QVariant &requestId, const QJsonObject &toolCall, const QJsonArray &options)
 {
+    if (asksQuestions(toolCall)) {
+        const auto allow{std::ranges::find_if(options, [](const QJsonValue &option) {
+            return option.toObject().value(u"kind"_s).toString().startsWith(u"allow"_s);
+        })};
+        const QJsonValue chosen{allow != options.end() ? *allow : options.isEmpty() ? QJsonValue{} : options.first()};
+        Item questions{itemOf(u"elicitation"_s)};
+        questions.requestId = requestId;
+        questions.text = toolCall.value(u"title"_s).toString();
+        questions.entries = questionFields(toolCall.value(u"_meta"_s)[u"qwenQuestions"_s].toArray());
+        questions.status = u"pending"_s;
+        questions.answerOption = chosen.toObject().value(u"optionId"_s).toString();
+        append(std::move(questions));
+        return;
+    }
     QVariantList entries;
     for (const auto &value : options) {
         const QJsonObject option{value.toObject()};
@@ -372,7 +393,7 @@ Transcript::Cancelled Transcript::cancelTurn()
             continue;
         }
         if (eliciting) {
-            cancelled.elicitations.append(item.requestId);
+            (item.answerOption.isEmpty() ? cancelled.elicitations : cancelled.permissions).append(item.requestId);
         }
         if (asking) {
             cancelled.permissions.append(item.requestId);

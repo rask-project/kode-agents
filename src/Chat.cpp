@@ -555,21 +555,43 @@ void Chat::acceptElicitation(qint32 row)
         return;
     }
     const QVariant id{m_transcript.answerElicitation(row, u"accepted"_s)};
+    if (!pending->answerOption.isEmpty()) {
+        // Qwen Code's questions: the permission allowed, the answers beside it.
+        respond(
+            id,
+            QJsonObject{
+                {u"outcome"_s, QJsonObject{{u"outcome"_s, u"selected"_s}, {u"optionId"_s, pending->answerOption}}},
+                {u"answers"_s, questionAnswers(*content, pending->entries.size() / 2)},
+            }
+        );
+        return;
+    }
     respond(id, QJsonObject{{u"action"_s, u"accept"_s}, {u"content"_s, *content}});
 }
 
 void Chat::declineElicitation(qint32 row)
 {
-    if (const QVariant id{m_transcript.answerElicitation(row, u"declined"_s)}; id.isValid()) {
-        respond(id, QJsonObject{{u"action"_s, u"decline"_s}});
-    }
+    endElicitation(row, u"declined"_s, u"decline"_s);
 }
 
 void Chat::cancelElicitation(qint32 row)
 {
-    if (const QVariant id{m_transcript.answerElicitation(row, u"cancelled"_s)}; id.isValid()) {
-        respond(id, QJsonObject{{u"action"_s, u"cancel"_s}});
+    endElicitation(row, u"cancelled"_s, u"cancel"_s);
+}
+
+void Chat::endElicitation(qint32 row, const QString &status, const QString &action)
+{
+    const std::optional<Transcript::Item> pending{m_transcript.pendingElicitation(row)};
+    if (!pending) {
+        return;
     }
+    const QVariant id{m_transcript.answerElicitation(row, status)};
+    // Qwen Code's questions: a permission, not answered (Qwen Code takes it as declined).
+    respond(
+        id,
+        pending->answerOption.isEmpty() ? QJsonObject{{u"action"_s, action}}
+                                        : QJsonObject{{u"outcome"_s, QJsonObject{{u"outcome"_s, u"cancelled"_s}}}}
+    );
 }
 
 QString Chat::openElicitation(qint32 row)

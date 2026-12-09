@@ -262,6 +262,47 @@ bool elicit(const QString &text)
                 QString::fromUtf8(QJsonDocument{result.value("content").toObject()}.toJson(QJsonDocument::Compact)));
         return true;
     }
+    if (text == "questions") {
+        // As Qwen Code asks: a permission with its questions in _meta, the answers beside it.
+        const QJsonArray questions{
+            QJsonObject{
+                {"question", "Which language?"},
+                {"header", "Language"},
+                {"options", QJsonArray{QJsonObject{{"label", "C++"}}, QJsonObject{{"label", "Rust"}}}},
+            },
+            QJsonObject{
+                {"question", "Which checks?"},
+                {"header", "Checks"},
+                {"multiSelect", true},
+                {"options", QJsonArray{QJsonObject{{"label", "Lint"}}, QJsonObject{{"label", "Tests"}}}},
+            },
+            QJsonObject{
+                {"question", "Anything else?"},
+                {"options", QJsonArray{QJsonObject{{"label", "No"}}, QJsonObject{{"label", "Yes"}}}},
+            },
+        };
+        const QJsonObject answer{
+            ask(302,
+                "session/request_permission",
+                {{"toolCall",
+                  QJsonObject{
+                      {"toolCallId", "q1"},
+                      {"title", "AskUserQuestion: Ask user 3 questions"},
+                      {"_meta", QJsonObject{{"qwenInteractionKind", "user_question"}, {"qwenQuestions", questions}}},
+                  }},
+                 {"options",
+                  QJsonArray{
+                      QJsonObject{{"optionId", "proceed_once"}, {"name", "Allow"}, {"kind", "allow_once"}},
+                      QJsonObject{{"optionId", "cancel"}, {"name", "Reject"}, {"kind", "reject_once"}},
+                  }}})
+        };
+        const QJsonObject result{answer.value("result").toObject()};
+        say("agent_message_chunk",
+            "questions: " + result.value("outcome")["outcome"].toString() + " " +
+                result.value("outcome")["optionId"].toString() + " " +
+                QString::fromUtf8(QJsonDocument{result.value("answers").toObject()}.toJson(QJsonDocument::Compact)));
+        return true;
+    }
     if (text == "link") {
         if (!g_elicitation.contains("url")) {
             say("agent_message_chunk", "link: not offered");

@@ -329,6 +329,23 @@ private slots:
         QTRY_COMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("form: cancel {}"));
         QTRY_COMPARE(chat.state(), QString("ready"));
 
+        // Qwen Code's questions, asked as a permission.
+        const qsizetype before{rowOf(transcript, "elicitation")};
+        chat.send("questions");
+        QTRY_VERIFY(rowOf(transcript, "elicitation") > before);
+        const auto questions{static_cast<qint32>(rowOf(transcript, "elicitation"))};
+        QCOMPARE(transcript.items().at(questions).entries.size(), 6);
+        chat.setElicitationValue(questions, "0", "Rust");
+        chat.setElicitationValue(questions, "1", QStringList{"Lint", "Tests"});
+        chat.setElicitationValue(questions, "2.other", "Keep it short");
+        chat.acceptElicitation(questions);
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(
+            transcript.items().at(rowOf(transcript, "agent")).text,
+            QString("questions: selected proceed_once {\"0\":\"Rust\",\"1\":\"Lint, Tests\",\"2\":\"Keep it short\"}")
+        );
+        QVERIFY(rowOf(transcript, "permission") < 0);
+
         chat.send("link");
         QTRY_VERIFY(transcript.items().at(rowOf(transcript, "elicitation")).detail == "https://example.com/sign-in");
         const auto link{static_cast<qint32>(rowOf(transcript, "elicitation"))};

@@ -154,6 +154,7 @@ signals:
     void attachmentsChanged();
 
 private:
+    void endElicitation(qint32 row, const QString &status, const QString &action);
     void connectionChanged();
     void openSession();
     [[nodiscard]] QString openingMethod() const;
