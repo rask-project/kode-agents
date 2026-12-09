@@ -23,22 +23,29 @@ class Transcript : public QAbstractListModel
 public:
     enum Role : quint16 {
         // "user", "agent", "thought", "tool", "plan", "permission", "edit" (a file the agent
-        // writes, to review), "notice", "stats" (a turn's).
+        // writes, to review), "elicitation" (the agent's form or link, A7), "notice", "stats"
+        // (a turn's).
         KindRole = Qt::UserRole + 1,
         TextRole,
         TitleRole,
         // A tool call's: pending, in_progress, completed, failed, cancelled; a permission's:
-        // pending, answered, cancelled; an edit's: pending, accepted, rejected, cancelled.
+        // pending, answered, cancelled; an edit's: pending, accepted, rejected, cancelled; an
+        // elicitation's: pending, accepted, declined, cancelled, opened (its link, until the agent
+        // says it is done), completed.
         StatusRole,
         // A tool call's kind: read, edit, delete, move, search, execute, think, fetch, other.
         ToolKindRole,
         // A tool call's content as text: its output, the files it edits, its terminal's output;
-        // an edit's lines added and removed.
+        // an edit's lines added and removed; an elicitation's link.
         DetailRole,
-        // A plan's entries ({content, priority, status}); a permission's options ({optionId, name, kind}).
+        // A plan's entries ({content, priority, status}); a permission's options ({optionId, name,
+        // kind}); an elicitation's fields (Elicitation.h).
         EntriesRole,
         // A tool call's or a permission's change to a file can be shown (a diff in its content).
         ReviewableRole,
+        // An elicitation's values by field name, and what is wrong with them.
+        ValuesRole,
+        ErrorRole,
     };
     // A change to a file as an agent's diff tells it: a snippet or the whole file.
     struct Change {
@@ -60,6 +67,8 @@ public:
         // A tool call's terminal (terminal/create's id).
         QString terminal;
         QVariantList entries;
+        QVariantMap values;
+        QString error;
         Change change;
     };
 
@@ -89,15 +98,34 @@ public:
     // The edit of `row` accepted or rejected; its request's id.
     [[nodiscard]] QVariant answerEdit(qint32 row, bool accepted);
     [[nodiscard]] QVariant requestIdAt(qint32 row) const;
+    // elicitation/create (A7): its request's id, message, title, form fields or link (and its
+    // elicitationId).
+    void addElicitation(
+        const QVariant &requestId,
+        const QString &message,
+        const QString &title,
+        const QVariantList &fields,
+        const QString &url,
+        const QString &elicitationId
+    );
+    // The elicitation of `row`, while it waits for an answer.
+    [[nodiscard]] std::optional<Item> pendingElicitation(qint32 row) const;
+    void setElicitationValue(qint32 row, const QString &name, const QVariant &value);
+    void setElicitationError(qint32 row, const QString &error);
+    // The elicitation of `row` answered (accepted, declined, cancelled, opened); its request's id.
+    [[nodiscard]] QVariant answerElicitation(qint32 row, const QString &status);
+    // elicitation/complete: the link it opened is done.
+    void completeElicitation(const QString &elicitationId);
     // The tool calls showing terminal `id`: its output.
     void setTerminalOutput(const QString &id, const QString &output);
     // The request ids of what a stopped turn left asking.
     struct Cancelled {
         QVariantList permissions;
         QVariantList edits;
+        QVariantList elicitations;
     };
-    // The turn stopped: its tool calls still running cancelled, the permissions still asked and
-    // the edits still to review too.
+    // The turn stopped: its tool calls still running cancelled, the permissions, the edits to
+    // review and the elicitations still asked too.
     [[nodiscard]] Cancelled cancelTurn();
     void clear();
 

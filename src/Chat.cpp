@@ -2,6 +2,7 @@
 
 #include "AgentConfig.h"
 #include "ClientFiles.h"
+#include "Elicitation.h"
 #include "SessionList.h"
 #include "SessionOptions.h"
 
@@ -16,6 +17,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSettings>
+#include <QUrl>
 
 #include <algorithm>
 
@@ -252,6 +254,7 @@ void Chat::openSession()
         return;
     }
     m_opening = true;
+    m_connection->opening(this, true);
     const QString method{openingMethod()};
     const bool past{method != u"session/new"_s};
     QJsonObject params{{u"cwd"_s, cwd()}, {u"mcpServers"_s, QJsonArray{}}};
@@ -267,6 +270,9 @@ void Chat::openSession()
     connection
         ->request(method, params, this, [this, method, past](std::expected<QJsonValue, sdk::JsonRpc::Error> answer) {
             m_opening = false;
+            if (m_connection != nullptr) {
+                m_connection->opening(this, false);
+            }
             if (!answer && past && m_connection != nullptr) {
                 m_connection->detach(m_loadId);
             }
@@ -463,6 +469,9 @@ void Chat::cancel()
     for (const QVariant &id : left.edits) {
         refuse(id, tr("The turn was stopped."));
     }
+    for (const QVariant &id : left.elicitations) {
+        connection->respond(QJsonValue::fromVariant(id), QJsonObject{{u"action"_s, u"cancel"_s}});
+    }
 }
 
 void Chat::rename(const QString &title)
@@ -504,6 +513,75 @@ void Chat::answerPermission(qint32 row, const QString &optionId, const QString &
         QJsonValue::fromVariant(id),
         QJsonObject{{u"outcome"_s, QJsonObject{{u"outcome"_s, u"selected"_s}, {u"optionId"_s, optionId}}}}
     );
+}
+
+void Chat::elicitationRequested(const QVariant &id, const QJsonObject &request)
+{
+    const QString mode{request.value(u"mode"_s).toString()};
+    if (mode != u"form"_s && mode != u"url"_s) {
+        respond(id, QJsonObject{{u"action"_s, u"decline"_s}});
+        return;
+    }
+    const QJsonObject schema{request.value(u"requestedSchema"_s).toObject()};
+    m_transcript.addElicitation(
+        id,
+        request.value(u"message"_s).toString(),
+        schema.value(u"title"_s).toString(),
+        mode == u"form"_s ? formFields(schema) : QVariantList{},
+        mode == u"url"_s ? request.value(u"url"_s).toString() : QString{},
+        request.value(u"elicitationId"_s).toString()
+    );
+}
+
+void Chat::elicitationCompleted(const QString &elicitationId)
+{
+    m_transcript.completeElicitation(elicitationId);
+}
+
+void Chat::setElicitationValue(qint32 row, const QString &name, const QVariant &value)
+{
+    m_transcript.setElicitationValue(row, name, value);
+}
+
+void Chat::acceptElicitation(qint32 row)
+{
+    const std::optional<Transcript::Item> pending{m_transcript.pendingElicitation(row)};
+    if (!pending) {
+        return;
+    }
+    const std::expected<QJsonObject, QString> content{formContent(pending->entries, pending->values)};
+    if (!content) {
+        m_transcript.setElicitationError(row, content.error());
+        return;
+    }
+    const QVariant id{m_transcript.answerElicitation(row, u"accepted"_s)};
+    respond(id, QJsonObject{{u"action"_s, u"accept"_s}, {u"content"_s, *content}});
+}
+
+void Chat::declineElicitation(qint32 row)
+{
+    if (const QVariant id{m_transcript.answerElicitation(row, u"declined"_s)}; id.isValid()) {
+        respond(id, QJsonObject{{u"action"_s, u"decline"_s}});
+    }
+}
+
+void Chat::cancelElicitation(qint32 row)
+{
+    if (const QVariant id{m_transcript.answerElicitation(row, u"cancelled"_s)}; id.isValid()) {
+        respond(id, QJsonObject{{u"action"_s, u"cancel"_s}});
+    }
+}
+
+QString Chat::openElicitation(qint32 row)
+{
+    const std::optional<Transcript::Item> pending{m_transcript.pendingElicitation(row)};
+    const QUrl url{pending ? QUrl{pending->detail, QUrl::StrictMode} : QUrl{}};
+    if (!url.isValid() || (url.scheme() != u"https"_s && url.scheme() != u"http"_s)) {
+        return {};
+    }
+    // Accepted: the user goes; the card waits for elicitation/complete.
+    respond(m_transcript.answerElicitation(row, u"opened"_s), QJsonObject{{u"action"_s, u"accept"_s}});
+    return url.toString();
 }
 
 void Chat::setOption(const QString &id, const QString &value)

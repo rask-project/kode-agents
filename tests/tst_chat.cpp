@@ -274,6 +274,72 @@ private slots:
         QCOMPARE(tabs.rowCount({}), 0);
     }
 
+    void answersElicitations()
+    {
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.open(0);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        const Transcript &transcript{*chat.transcript()};
+
+        chat.send("form");
+        QTRY_VERIFY(rowOf(transcript, "elicitation") >= 0);
+        const auto form{static_cast<qint32>(rowOf(transcript, "elicitation"))};
+        const Transcript::Item &asked{transcript.items().at(form)};
+        QCOMPARE(asked.title, QString("Deploy"));
+        QCOMPARE(asked.text, QString("Where to?"));
+        QCOMPARE(asked.entries.size(), 10);
+        // Checked against the schema; what is wrong told on the card.
+        // The required ones first; the integer's default given.
+        QCOMPARE(asked.entries.at(0).toMap().value("name").toString(), QString("count"));
+        QCOMPARE(asked.values.value("count").toInt(), 1);
+        chat.acceptElicitation(form);
+        QCOMPARE(transcript.items().at(form).error, QString("email is required."));
+        chat.setElicitationValue(form, "name", "Ann");
+        chat.setElicitationValue(form, "email", "ann");
+        chat.acceptElicitation(form);
+        QCOMPARE(transcript.items().at(form).error, QString("email is not a valid email."));
+        chat.setElicitationValue(form, "email", "ann@example.com");
+        chat.setElicitationValue(form, "target", "production");
+        chat.setElicitationValue(form, "region", "eu");
+        chat.setElicitationValue(form, "count", "3");
+        chat.setElicitationValue(form, "force", true);
+        chat.setElicitationValue(form, "tags", QStringList{"a", "c"});
+        chat.acceptElicitation(form);
+        QCOMPARE(transcript.items().at(form).status, QString("accepted"));
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(
+            transcript.items().at(rowOf(transcript, "agent")).text,
+            QString("form: accept "
+                    "{\"count\":3,\"email\":\"ann@example.com\",\"force\":true,\"name\":\"Ann\",\"region\":\"eu\","
+                    "\"tags\":[\"a\",\"c\"],\"target\":\"production\"}")
+        );
+
+        chat.send("form");
+        QTRY_COMPARE(transcript.items().at(rowOf(transcript, "elicitation")).status, QString("pending"));
+        chat.declineElicitation(static_cast<qint32>(rowOf(transcript, "elicitation")));
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("form: decline {}"));
+
+        // Stop answers it as cancelled.
+        chat.send("form");
+        QTRY_COMPARE(transcript.items().at(rowOf(transcript, "elicitation")).status, QString("pending"));
+        chat.cancel();
+        QCOMPARE(transcript.items().at(rowOf(transcript, "elicitation")).status, QString("cancelled"));
+        QTRY_COMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("form: cancel {}"));
+        QTRY_COMPARE(chat.state(), QString("ready"));
+
+        chat.send("link");
+        QTRY_VERIFY(transcript.items().at(rowOf(transcript, "elicitation")).detail == "https://example.com/sign-in");
+        const auto link{static_cast<qint32>(rowOf(transcript, "elicitation"))};
+        QCOMPARE(chat.openElicitation(link), QString("https://example.com/sign-in"));
+        QCOMPARE(transcript.items().at(link).status, QString("opened"));
+        QTRY_COMPARE(transcript.items().at(link).status, QString("completed"));
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("link: accept"));
+        tabs.close(0);
+    }
+
     void loadsAPastSession()
     {
         ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};

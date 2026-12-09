@@ -5,7 +5,8 @@
 // a system prompt (--no-load: it resumes but does not load); "log" tells what
 // it was asked. With --auth it asks to sign in (A6): in a terminal (--login,
 // what that runs, signs in) or by itself, its status told, signed out on
-// logout — signed in while the file STANDIN_AUTH_FILE names exists.
+// logout — signed in while the file STANDIN_AUTH_FILE names exists. "form"
+// and "link" ask the client (A7: elicitation/create), each kind of field.
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -22,6 +23,8 @@ namespace
 bool g_sessions{false};
 bool g_loads{true};
 bool g_auth{false};
+// The client's elicitation capability, as initialize declared it.
+QJsonObject g_elicitation;
 // The session the prompt being answered is in.
 QString g_session{"s1"};
 // --sessions: the sessions it lists, newest first, and what it was asked.
@@ -210,9 +213,84 @@ QString outcome(const QJsonObject &answer)
     return answer.contains("error") ? "error: " + answer.value("error")["message"].toString() : "ok";
 }
 
+const QJsonObject kForm{
+    {"type", "object"},
+    {"title", "Deploy"},
+    {"properties",
+     QJsonObject{
+         {"note", QJsonObject{{"type", "string"}, {"title", "Note"}}},
+         {"name", QJsonObject{{"type", "string"}, {"title", "Name"}, {"minLength", 2}}},
+         {"email", QJsonObject{{"type", "string"}, {"format", "email"}}},
+         {"when", QJsonObject{{"type", "string"}, {"format", "date"}}},
+         {"target", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"staging", "production"}}}},
+         {"region",
+          QJsonObject{
+              {"type", "string"},
+              {"oneOf",
+               QJsonArray{
+                   QJsonObject{{"const", "eu"}, {"title", "Europe"}},
+                   QJsonObject{{"const", "us"}, {"title", "Americas"}},
+               }},
+          }},
+         {"count", QJsonObject{{"type", "integer"}, {"minimum", 1}, {"maximum", 5}, {"default", 1}}},
+         {"ratio", QJsonObject{{"type", "number"}}},
+         {"force", QJsonObject{{"type", "boolean"}, {"default", false}}},
+         {"tags",
+          QJsonObject{
+              {"type", "array"},
+              {"items", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"a", "b", "c"}}}},
+              {"maxItems", 2},
+          }},
+     }},
+    {"required", QJsonArray{"name", "email", "target", "count"}},
+};
+
+// "form", "link": the client asked (elicitation/create), what it answered told.
+bool elicit(const QString &text)
+{
+    if (text == "form") {
+        if (!g_elicitation.contains("form")) {
+            say("agent_message_chunk", "form: not offered");
+            return true;
+        }
+        const QJsonObject answer{
+            ask(300, "elicitation/create", {{"mode", "form"}, {"message", "Where to?"}, {"requestedSchema", kForm}})
+        };
+        const QJsonObject result{answer.value("result").toObject()};
+        say("agent_message_chunk",
+            "form: " + result.value("action").toString() + " " +
+                QString::fromUtf8(QJsonDocument{result.value("content").toObject()}.toJson(QJsonDocument::Compact)));
+        return true;
+    }
+    if (text == "link") {
+        if (!g_elicitation.contains("url")) {
+            say("agent_message_chunk", "link: not offered");
+            return true;
+        }
+        const QJsonObject answer{
+            ask(301,
+                "elicitation/create",
+                {{"mode", "url"},
+                 {"message", "Sign in to the service"},
+                 {"elicitationId", "e1"},
+                 {"url", "https://example.com/sign-in"}})
+        };
+        const QString action{answer.value("result")["action"].toString()};
+        if (action == "accept") {
+            send({{"method", "elicitation/complete"}, {"params", QJsonObject{{"elicitationId", "e1"}}}});
+        }
+        say("agent_message_chunk", "link: " + action);
+        return true;
+    }
+    return false;
+}
+
 // "read PATH", "write PATH TEXT", "terminal": the client's files and terminals.
 bool client(const QString &text)
 {
+    if (elicit(text)) {
+        return true;
+    }
     const QStringList words{text.split(' ')};
     if (words.first() == "read") {
         const QJsonObject answer{ask(200, "fs/read_text_file", {{"path", words.at(1)}, {"line", 2}, {"limit", 1}})};
@@ -336,6 +414,7 @@ int main(int argc, char *argv[])
             continue;
         }
         if (method == "initialize") {
+            g_elicitation = params.value("clientCapabilities")["elicitation"].toObject();
             QJsonObject capabilities{{"loadSession", g_loads}};
             if (g_sessions) {
                 capabilities.insert(

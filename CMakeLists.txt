@@ -20,6 +20,8 @@ add_library(agents_core STATIC
     src/AgentConfig.cpp
     src/ClientFiles.h
     src/ClientFiles.cpp
+    src/Elicitation.h
+    src/Elicitation.cpp
     src/PromptContext.h
     src/PromptContext.cpp
     src/Registry.h
@@ -46,6 +48,7 @@ kode_add_plugin(kodeplugin_agents
         qml/AgentIcon.qml
         qml/AgentPage.qml
         qml/Conversation.qml
+        qml/ElicitationCard.qml
         qml/SettingsPage.qml
     SOURCES
         # src

@@ -12,6 +12,9 @@
 #include <QProcess>
 #include <QTemporaryFile>
 
+#include <algorithm>
+#include <ranges>
+
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -76,6 +79,7 @@ AgentConnection::AgentConnection(AgentConfig agent, const QUrl &folder, QObject 
              {u"fs"_s, QJsonObject{{u"readTextFile"_s, true}, {u"writeTextFile"_s, true}}},
              {u"terminal"_s, true},
              {u"auth"_s, QJsonObject{{u"terminal"_s, true}}},
+             {u"elicitation"_s, QJsonObject{{u"form"_s, QJsonObject{}}, {u"url"_s, QJsonObject{}}}},
          }},
         {u"clientInfo"_s, QJsonObject{{u"name"_s, u"kode"_s}, {u"title"_s, u"Kode"_s}, {u"version"_s, u"1"_s}}},
     };
@@ -98,6 +102,29 @@ void AgentConnection::attach(const QString &sessionId, Chat *chat)
 void AgentConnection::detach(const QString &sessionId)
 {
     m_chats.remove(sessionId);
+}
+
+void AgentConnection::opening(Chat *chat, bool asking)
+{
+    m_opening.removeIf([chat](const QPointer<Chat> &waiting) { return waiting.isNull() || waiting == chat; });
+    if (asking) {
+        m_opening.append(chat);
+    }
+}
+
+Chat *AgentConnection::chatOf(const QJsonObject &request) const
+{
+    if (const QString sessionId{request.value(u"sessionId"_s).toString()}; !sessionId.isEmpty()) {
+        return m_chats.value(sessionId);
+    }
+    // Of a request: the chat opening its session, else one already open.
+    for (const QPointer<Chat> &waiting : m_opening | std::views::reverse) {
+        if (!waiting.isNull()) {
+            return waiting;
+        }
+    }
+    const auto open{std::ranges::find_if(m_chats, [](const QPointer<Chat> &chat) { return !chat.isNull(); })};
+    return open == m_chats.end() ? nullptr : open->data();
 }
 
 bool AgentConnection::isTerminalMethod(const QString &methodId) const
@@ -310,7 +337,15 @@ void AgentConnection::initialized(const QJsonObject &result)
 void AgentConnection::requested(const QVariant &id, const QString &method, const QVariant &params)
 {
     const QJsonObject request{objectOf(params)};
-    Chat *const chat{m_chats.value(request.value(u"sessionId"_s).toString())};
+    Chat *const chat{chatOf(request)};
+    if (method == u"elicitation/create"_s) {
+        if (chat == nullptr) {
+            m_rpc->respond(QJsonValue::fromVariant(id), QJsonObject{{u"action"_s, u"cancel"_s}});
+            return;
+        }
+        chat->elicitationRequested(id, request);
+        return;
+    }
     if (method == u"session/request_permission"_s && chat != nullptr) {
         chat->permissionRequested(id, request);
         return;
@@ -326,6 +361,15 @@ void AgentConnection::notified(const QString &method, const QVariant &params)
 {
     if (method == u"auth/status_update"_s) {
         setAuth(authStatusFrom(objectOf(params)));
+        return;
+    }
+    if (method == u"elicitation/complete"_s) {
+        const QString elicitationId{objectOf(params).value(u"elicitationId"_s).toString()};
+        std::ranges::for_each(m_chats, [&elicitationId](const QPointer<Chat> &chat) {
+            if (!chat.isNull()) {
+                chat->elicitationCompleted(elicitationId);
+            }
+        });
         return;
     }
     if (method != u"session/update"_s) {

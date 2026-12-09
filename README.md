@@ -48,6 +48,13 @@ here or over ssh on the folder's host, Continue once it is done; its state and
 account in the agent's screen (`auth/status`, `auth/status_update`), Sign Out
 there (`logout`, confirmed).
 
+Stage A7: what an agent asks the user (`elicitation/create`) as a card in the
+conversation — a form from its schema (text, email, link and date fields, a
+choice as radio buttons or a pop-up, numbers within bounds, a check box,
+multiple choices; required fields marked, checked before Accept) or a link
+opened in the browser, the card waiting for `elicitation/complete`; Accept,
+Decline, Cancel; Stop cancels those still open.
+
 ## Building
 
 Against Kode's plugin SDK: the `KodeSdk-<version>-macos-arm64.tar.xz` of a
@@ -94,6 +101,8 @@ publishes the zip and its SHA-256 on a GitHub Release.
 - `src/SessionOptions`: config options, modes, commands, usage and a
   turn's line from the ACP's JSON (pure).
 - `src/PromptContext`: a prompt's blocks with what is attached (pure).
+- `src/Elicitation`: an agent's form — its schema's fields and the answer
+  checked against them.
 - `src/SessionList`: the past sessions an agent lists, merged with the
   plugin's own; the instructions as a `systemPrompt` (pure).
 - `src/SignIn`: the ways to sign in, the auth status, the script a

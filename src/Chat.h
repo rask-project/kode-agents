@@ -114,6 +114,14 @@ public:
     Q_INVOKABLE void cancelSignIn();
     // The permission of the transcript's `row` answered with its option `optionId`.
     Q_INVOKABLE void answerPermission(qint32 row, const QString &optionId, const QString &name);
+    // An elicitation's card (A7): a field's value as typed or chosen; Accept (checked against
+    // its schema: what is wrong shown on the card), Decline, Cancel; a link's: its URL to open
+    // (http and https alone), the card then waiting for the agent.
+    Q_INVOKABLE void setElicitationValue(qint32 row, const QString &name, const QVariant &value);
+    Q_INVOKABLE void acceptElicitation(qint32 row);
+    Q_INVOKABLE void declineElicitation(qint32 row);
+    Q_INVOKABLE void cancelElicitation(qint32 row);
+    [[nodiscard]] Q_INVOKABLE QString openElicitation(qint32 row);
     // The session's option `id` set to `value`.
     Q_INVOKABLE void setOption(const QString &id, const QString &value);
     // The commands the prompt being typed may complete.
@@ -129,6 +137,9 @@ public:
     // From the connection: a session/update's `update`, a session/request_permission.
     void sessionUpdate(const QJsonObject &update);
     void permissionRequested(const QVariant &id, const QJsonObject &request);
+    // From the connection: elicitation/create and elicitation/complete (A7).
+    void elicitationRequested(const QVariant &id, const QJsonObject &request);
+    void elicitationCompleted(const QString &elicitationId);
     // From the connection: fs/* and terminal/*.
     void clientRequest(const QVariant &id, const QString &method, const QJsonObject &params);
 

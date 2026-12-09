@@ -1,5 +1,7 @@
 #include "Transcript.h"
 
+#include "Elicitation.h"
+
 #include "ClientFiles.h"
 
 #include <QJsonArray>
@@ -130,6 +132,10 @@ QVariant Transcript::data(const QModelIndex &index, int role) const
         return item.entries;
     case ReviewableRole:
         return !item.change.path.isEmpty();
+    case ValuesRole:
+        return item.values;
+    case ErrorRole:
+        return item.error;
     default:
         return {};
     }
@@ -146,6 +152,8 @@ QHash<int, QByteArray> Transcript::roleNames() const
         {DetailRole, "detail"},
         {EntriesRole, "entries"},
         {ReviewableRole, "reviewable"},
+        {ValuesRole, "values"},
+        {ErrorRole, "error"},
     };
     return names;
 }
@@ -270,6 +278,77 @@ QVariant Transcript::requestIdAt(qint32 row) const
     return row < 0 || row >= m_items.size() ? QVariant{} : m_items.at(row).requestId;
 }
 
+void Transcript::addElicitation(
+    const QVariant &requestId,
+    const QString &message,
+    const QString &title,
+    const QVariantList &fields,
+    const QString &url,
+    const QString &elicitationId
+)
+{
+    Item elicitation{itemOf(u"elicitation"_s)};
+    elicitation.requestId = requestId;
+    elicitation.text = message;
+    elicitation.title = title;
+    elicitation.entries = fields;
+    elicitation.values = defaultValues(fields);
+    elicitation.detail = url;
+    elicitation.id = elicitationId;
+    elicitation.status = u"pending"_s;
+    append(std::move(elicitation));
+}
+
+std::optional<Transcript::Item> Transcript::pendingElicitation(qint32 row) const
+{
+    if (row < 0 || row >= m_items.size() || m_items.at(row).kind != u"elicitation"_s ||
+        m_items.at(row).status != u"pending"_s) {
+        return std::nullopt;
+    }
+    return m_items.at(row);
+}
+
+void Transcript::setElicitationValue(qint32 row, const QString &name, const QVariant &value)
+{
+    if (!pendingElicitation(row)) {
+        return;
+    }
+    // No change signal: the card holds what was typed already.
+    m_items[row].values.insert(name, value);
+}
+
+void Transcript::setElicitationError(qint32 row, const QString &error)
+{
+    if (!pendingElicitation(row) || m_items.at(row).error == error) {
+        return;
+    }
+    m_items[row].error = error;
+    changed(row);
+}
+
+QVariant Transcript::answerElicitation(qint32 row, const QString &status)
+{
+    if (!pendingElicitation(row)) {
+        return {};
+    }
+    m_items[row].status = status;
+    m_items[row].error.clear();
+    changed(row);
+    return m_items.at(row).requestId;
+}
+
+void Transcript::completeElicitation(const QString &elicitationId)
+{
+    for (qsizetype row{0}; row < m_items.size(); ++row) {
+        Item &item{m_items[row]};
+        if (item.kind == u"elicitation"_s && item.id == elicitationId &&
+            (item.status == u"opened"_s || item.status == u"pending"_s)) {
+            item.status = u"completed"_s;
+            changed(row);
+        }
+    }
+}
+
 void Transcript::setTerminalOutput(const QString &id, const QString &output)
 {
     for (qsizetype row{0}; row < m_items.size(); ++row) {
@@ -288,8 +367,12 @@ Transcript::Cancelled Transcript::cancelTurn()
         const bool running{item.kind == u"tool"_s && !settled(item.status)};
         const bool asking{item.kind == u"permission"_s && item.status == u"pending"_s};
         const bool reviewing{item.kind == u"edit"_s && item.status == u"pending"_s};
-        if (!running && !asking && !reviewing) {
+        const bool eliciting{item.kind == u"elicitation"_s && item.status == u"pending"_s};
+        if (!running && !asking && !reviewing && !eliciting) {
             continue;
+        }
+        if (eliciting) {
+            cancelled.elicitations.append(item.requestId);
         }
         if (asking) {
             cancelled.permissions.append(item.requestId);

@@ -1,3 +1,4 @@
+#include "Elicitation.h"
 #include "SessionList.h"
 #include "SessionOptions.h"
 #include "SignIn.h"
@@ -85,11 +86,69 @@ private slots:
         QCOMPARE(status.state, QString("authenticated"));
         QCOMPARE(status.account, QString("Claude Pro · me@example.com"));
         QCOMPARE(authStatusFrom(QJsonObject{{"state", "_custom"}}).state, QString("unknown"));
-
         QCOMPARE(shellQuoted("npx"), QString("npx"));
         QCOMPARE(shellQuoted("--auth-type=openai"), QString("--auth-type=openai"));
         QCOMPARE(shellQuoted("it's"), QString(R"('it'\''s')"));
         QCOMPARE(shellQuoted(""), QString("''"));
+    }
+
+    void readsForms()
+    {
+        const QJsonObject schema{
+            {"type", "object"},
+            {"properties",
+             QJsonObject{
+                 {"note", QJsonObject{{"type", "string"}, {"description", "Anything"}}},
+                 {"site", QJsonObject{{"type", "string"}, {"format", "uri"}}},
+                 {"pick",
+                  QJsonObject{{"type", "string"}, {"oneOf", QJsonArray{QJsonObject{{"const", "x"}, {"title", "Ex"}}}}}},
+                 {"size", QJsonObject{{"type", "number"}, {"minimum", 0.5}, {"maximum", 2}}},
+                 {"tags",
+                  QJsonObject{
+                      {"type", "array"},
+                      {"items", QJsonObject{{"anyOf", QJsonArray{QJsonObject{{"const", "a"}, {"title", "A"}}}}}},
+                      {"minItems", 1},
+                  }},
+                 {"when", QJsonObject{{"type", "string"}, {"format", "date-time"}, {"default", "2026-01-01T00:00:00Z"}}
+                 },
+             }},
+            {"required", QJsonArray{"size"}},
+        };
+        const QVariantList fields(formFields(schema));
+        QCOMPARE(fields.size(), 6);
+        // The required ones first.
+        QCOMPARE(fields.at(0).toMap().value("name").toString(), QString("size"));
+        QCOMPARE(fields.at(0).toMap().value("kind").toString(), QString("number"));
+        const auto kindOf{[&fields](const QString &name) {
+            const auto found{std::ranges::find_if(fields, [&name](const QVariant &field) {
+                return field.toMap().value("name").toString() == name;
+            })};
+            return found->toMap().value("kind").toString();
+        }};
+        QCOMPARE(kindOf("note"), QString("text"));
+        QCOMPARE(kindOf("site"), QString("uri"));
+        QCOMPARE(kindOf("pick"), QString("choice"));
+        QCOMPARE(kindOf("tags"), QString("multiple"));
+        QCOMPARE(kindOf("when"), QString("date-time"));
+        QVariantMap values{defaultValues(fields)};
+        QCOMPARE(values.value("when").toString(), QString("2026-01-01T00:00:00Z"));
+
+        QCOMPARE(formContent(fields, values).error(), QString("size is required."));
+        values.insert("size", "3");
+        QCOMPARE(formContent(fields, values).error(), QString("size is 2 at most."));
+        values.insert("size", "1.5");
+        values.insert("site", "not a link");
+        QCOMPARE(formContent(fields, values).error(), QString("site is not a valid uri."));
+        values.insert("site", "https://example.com");
+        values.insert("pick", "y");
+        QCOMPARE(formContent(fields, values).error(), QString("pick has a choice it does not offer."));
+        values.insert("pick", "x");
+        values.insert("tags", QStringList{"a"});
+        const auto content{formContent(fields, values)};
+        QVERIFY(content.has_value());
+        QCOMPARE(content->value("size").toDouble(), 1.5);
+        QCOMPARE(content->value("tags").toArray(), QJsonArray{"a"});
+        QVERIFY(!content->contains("note"));
     }
 
     void signsInOnAHost()

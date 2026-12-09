@@ -74,6 +74,8 @@ public:
     // A session's updates and requests go to `chat` from now on.
     void attach(const QString &sessionId, Chat *chat);
     void detach(const QString &sessionId);
+    // `chat` asks for its session (A7: an elicitation of a request, not of a session, goes to it).
+    void opening(Chat *chat, bool asking);
 
     // `done` once the agent is Ready or Failed (now if it is), while `context` lives.
     void whenSettled(const QObject *context, std::function<void()> done);
@@ -101,6 +103,7 @@ signals:
     void authChanged();
 
 private:
+    [[nodiscard]] Chat *chatOf(const QJsonObject &request) const;
     void initialized(const QJsonObject &result);
     void requested(const QVariant &id, const QString &method, const QVariant &params);
     void notified(const QString &method, const QVariant &params);
@@ -113,6 +116,7 @@ private:
     std::unique_ptr<sdk::Process> m_process;
     std::unique_ptr<sdk::JsonRpc> m_rpc;
     QHash<QString, QPointer<Chat>> m_chats;
+    QList<QPointer<Chat>> m_opening;
     QList<std::pair<QPointer<const QObject>, std::function<void()>>> m_settled;
     QVariantList m_authMethods;
     AgentConfig m_agent;

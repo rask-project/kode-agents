@@ -163,7 +163,8 @@ Item {
         ListView {
             id: messages
 
-            visible: conversation.chat.state !== "starting"
+            // An elicitation of the opening's request (A7) shows before the session does.
+            visible: conversation.chat.state !== "starting" || messages.count > 0
             property bool following: true
 
             Layout.fillWidth: true
@@ -191,6 +192,8 @@ Item {
                 required property string detail
                 required property var entries
                 required property bool reviewable
+                required property var values
+                required property string error
 
                 property bool open: false
 
@@ -202,7 +205,7 @@ Item {
                     id: view
 
                     width: parent.width
-                    sourceComponent: row.kind === "user" ? userView : row.kind === "agent" ? agentView : row.kind === "thought" ? thoughtView : row.kind === "tool" ? toolView : row.kind === "plan" ? planView : row.kind === "permission" ? permissionView : row.kind === "edit" ? editView : row.kind === "stats" ? statsView : noticeView
+                    sourceComponent: row.kind === "user" ? userView : row.kind === "agent" ? agentView : row.kind === "thought" ? thoughtView : row.kind === "tool" ? toolView : row.kind === "plan" ? planView : row.kind === "permission" ? permissionView : row.kind === "edit" ? editView : row.kind === "elicitation" ? elicitationView : row.kind === "stats" ? statsView : noticeView
                 }
 
                 Component {
@@ -472,6 +475,22 @@ Item {
                                 color: SystemColors.secondaryLabel
                             }
                         }
+                    }
+                }
+
+                Component {
+                    id: elicitationView
+
+                    ElicitationCard {
+                        chat: conversation.chat
+                        entry: row.index
+                        message: row.text
+                        title: row.title
+                        status: row.status
+                        url: row.detail
+                        fields: row.entries
+                        values: row.values
+                        error: row.error
                     }
                 }
 
@@ -1089,7 +1108,7 @@ Item {
     // While the agent starts or the session opens.
     Column {
         anchors.centerIn: parent
-        visible: conversation.chat.state === "starting"
+        visible: conversation.chat.state === "starting" && messages.count === 0
         spacing: 10
 
         BusyIndicator {
