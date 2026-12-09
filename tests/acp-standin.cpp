@@ -217,7 +217,11 @@ int main()
                 {{"sessionUpdate", "available_commands_update"},
                  {"availableCommands",
                   QJsonArray{
-                      QJsonObject{{"name", "review"}, {"description", "Review the changes"}},
+                      QJsonObject{
+                          {"name", "review"},
+                          {"description",
+                           "Review the changes\nIn detail: every file, every line, a long paragraph that goes on"}
+                      },
                       QJsonObject{
                           {"name", "web"},
                           {"description", "Search the web"},

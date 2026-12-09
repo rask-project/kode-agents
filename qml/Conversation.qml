@@ -510,7 +510,7 @@ Item {
             }
 
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(commandColumn.implicitHeight, 6 * 34) + 8
+            Layout.preferredHeight: Math.min(commandColumn.implicitHeight, 280) + 8
             visible: shown
             radius: 10
             color: conversation.dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.05)
@@ -525,7 +525,11 @@ Item {
                 clip: true
                 model: commandList.matches
                 currentIndex: commandList.current
+                spacing: 2
                 boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: OverlayScrollBar {}
+                // The one chosen with ↑↓ kept in view.
+                onCurrentIndexChanged: commandColumn.positionViewAtIndex(commandColumn.currentIndex, ListView.Contain)
 
                 delegate: Rectangle {
                     id: command
@@ -533,31 +537,52 @@ Item {
                     required property var modelData
                     required property int index
 
+                    readonly property bool chosen: command.index === commandList.current
+
                     width: ListView.view.width
-                    height: 34
+                    height: commandText.implicitHeight + 12
                     radius: 6
-                    color: command.index === commandList.current ? SystemColors.controlAccent : "transparent"
+                    color: command.chosen ? SystemColors.controlAccent : "transparent"
 
                     Column {
+                        id: commandText
+
                         anchors.verticalCenter: parent.verticalCenter
                         x: 8
                         width: parent.width - 16
+                        spacing: 2
 
-                        Label {
+                        RowLayout {
                             width: parent.width
-                            text: "/" + command.modelData.name + (command.modelData.hint ? "  " + command.modelData.hint : "")
-                            elide: Text.ElideRight
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                            color: command.index === commandList.current ? "white" : SystemColors.label
+                            spacing: 6
+
+                            Label {
+                                text: "/" + command.modelData.name
+                                textFormat: Text.PlainText
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                color: command.chosen ? "white" : SystemColors.label
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                visible: text !== ""
+                                text: command.modelData.hint
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                font.pixelSize: 11
+                                color: command.chosen ? Qt.rgba(1, 1, 1, 0.7) : SystemColors.tertiaryLabel
+                            }
                         }
+                        // The description's first line: some run to paragraphs.
                         Label {
                             width: parent.width
                             visible: text !== ""
-                            text: command.modelData.description
+                            text: command.modelData.description.split("\n")[0]
+                            textFormat: Text.PlainText
+                            maximumLineCount: 1
                             elide: Text.ElideRight
-                            font.pixelSize: 10
-                            color: command.index === commandList.current ? Qt.rgba(1, 1, 1, 0.8) : SystemColors.secondaryLabel
+                            font.pixelSize: 11
+                            color: command.chosen ? Qt.rgba(1, 1, 1, 0.85) : SystemColors.secondaryLabel
                         }
                     }
 
