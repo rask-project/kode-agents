@@ -3,8 +3,14 @@
 #include "AgentConfig.h"
 
 #include <QAbstractListModel>
+#include <QTimer>
 #include <QUrl>
 #include <QtQmlIntegration/qqmlintegration.h>
+
+namespace kode::sdk
+{
+class Process;
+}
 
 namespace kode::plugins::agents
 {
@@ -28,6 +34,10 @@ class ConfiguredAgents : public QAbstractListModel
     Q_PROPERTY(QStringList environment READ environment NOTIFY draftChanged)
     // The draft has what an agent needs: a name and an executable.
     Q_PROPERTY(bool savable READ isSavable NOTIFY draftChanged)
+    // Whether the draft's executable starts where Kode runs programs (its
+    // search path, then the login shell's PATH): empty while there is none.
+    Q_PROPERTY(QString executableStatus READ executableStatus NOTIFY executableStatusChanged)
+    Q_PROPERTY(bool executableMissing READ isExecutableMissing NOTIFY executableStatusChanged)
 public:
     enum Role : quint16 {
         NameRole = Qt::UserRole + 1,
@@ -36,6 +46,11 @@ public:
     };
 
     explicit ConfiguredAgents(QObject *parent = nullptr);
+    ~ConfiguredAgents() override;
+    ConfiguredAgents(const ConfiguredAgents &) = delete;
+    ConfiguredAgents &operator=(const ConfiguredAgents &) = delete;
+    ConfiguredAgents(ConfiguredAgents &&) = delete;
+    ConfiguredAgents &operator=(ConfiguredAgents &&) = delete;
 
     [[nodiscard]] int rowCount(const QModelIndex &parent) const override;
     [[nodiscard]] QVariant data(const QModelIndex &index, int role) const override;
@@ -50,6 +65,8 @@ public:
     [[nodiscard]] QString arguments() const { return m_draft.arguments; }
     [[nodiscard]] QStringList environment() const { return m_draft.environment; }
     [[nodiscard]] bool isSavable() const;
+    [[nodiscard]] QString executableStatus() const;
+    [[nodiscard]] bool isExecutableMissing() const noexcept { return m_check == Check::Missing; }
 
     void setName(const QString &name);
     void setExecutable(const QString &executable);
@@ -74,15 +91,30 @@ public:
 signals:
     void editingChanged();
     void draftChanged();
+    void executableStatusChanged();
 
 private:
+    enum class Check : quint8 {
+        None,
+        Looking,
+        Found,
+        Missing
+    };
+
     void startEditing(qint32 row, AgentConfig draft);
     void stopEditing();
     void store() const;
+    // Starts the draft's executable and stops it once it started: found.
+    void checkExecutable();
+    void setCheck(Check check);
 
+    std::unique_ptr<sdk::Process> m_checkRun;
+    QTimer m_checkTimer;
     QList<AgentConfig> m_agents;
     AgentConfig m_draft;
+    QString m_checkError;
     qint32 m_editedRow{-1};
+    Check m_check{Check::None};
     bool m_editing{false};
 };
 

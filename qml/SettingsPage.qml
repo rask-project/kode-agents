@@ -247,6 +247,7 @@ ColumnLayout {
         }
         FormRow {
             label: qsTr("Executable")
+            detail: ConfiguredAgents.executableStatus
 
             FilledTextField {
                 Layout.preferredWidth: page.fieldWidth - chooseButton.width - 8

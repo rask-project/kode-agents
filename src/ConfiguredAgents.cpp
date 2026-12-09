@@ -1,5 +1,7 @@
 #include "ConfiguredAgents.h"
 
+#include <Kode/Sdk/Process.h>
+
 #include <QSettings>
 
 using namespace Qt::StringLiterals;
@@ -11,13 +13,21 @@ namespace
 
 // The plugin's setting (Kode's plugins/<id>/settings, as Plugin.setSetting's).
 constexpr auto kAgentsKey = "plugins/agents/settings/agents";
+// Typing pauses this long before the executable is looked for.
+constexpr qint32 kCheckDelayMs{400};
 
 } // namespace
 
 ConfiguredAgents::ConfiguredAgents(QObject *parent)
     : QAbstractListModel{parent}
     , m_agents{agentsFromJson(QSettings{}.value(kAgentsKey).toString())}
-{}
+{
+    m_checkTimer.setSingleShot(true);
+    m_checkTimer.setInterval(kCheckDelayMs);
+    connect(&m_checkTimer, &QTimer::timeout, this, &ConfiguredAgents::checkExecutable);
+}
+
+ConfiguredAgents::~ConfiguredAgents() = default;
 
 int ConfiguredAgents::rowCount(const QModelIndex &parent) const
 {
@@ -57,6 +67,21 @@ bool ConfiguredAgents::isSavable() const
     return !m_draft.name.trimmed().isEmpty() && !m_draft.executable.trimmed().isEmpty();
 }
 
+QString ConfiguredAgents::executableStatus() const
+{
+    switch (m_check) {
+    case Check::Looking:
+        return tr("Looking for it…");
+    case Check::Found:
+        return tr("Found");
+    case Check::Missing:
+        return m_checkError.isEmpty() ? tr("Not found") : m_checkError;
+    case Check::None:
+        break;
+    }
+    return {};
+}
+
 void ConfiguredAgents::setName(const QString &name)
 {
     if (m_draft.name != name) {
@@ -70,6 +95,7 @@ void ConfiguredAgents::setExecutable(const QString &executable)
     if (m_draft.executable != executable) {
         m_draft.executable = executable;
         emit draftChanged();
+        m_checkTimer.start();
     }
 }
 
@@ -113,6 +139,7 @@ void ConfiguredAgents::applyTemplate(const QVariantMap &entry)
         m_draft = std::move(filled);
     }
     emit draftChanged();
+    checkExecutable();
 }
 
 void ConfiguredAgents::setExecutableFile(const QUrl &file)
@@ -178,6 +205,7 @@ void ConfiguredAgents::startEditing(qint32 row, AgentConfig draft)
     m_editing = true;
     emit editingChanged();
     emit draftChanged();
+    checkExecutable();
 }
 
 void ConfiguredAgents::stopEditing()
@@ -185,8 +213,45 @@ void ConfiguredAgents::stopEditing()
     m_draft = {};
     m_editedRow = -1;
     m_editing = false;
+    m_checkTimer.stop();
+    m_checkRun.reset();
+    setCheck(Check::None);
     emit editingChanged();
     emit draftChanged();
+}
+
+void ConfiguredAgents::checkExecutable()
+{
+    m_checkTimer.stop();
+    m_checkRun.reset();
+    const QString program{m_draft.executable.trimmed()};
+    if (program.isEmpty()) {
+        setCheck(Check::None);
+        return;
+    }
+    m_checkRun = std::make_unique<sdk::Process>();
+    m_checkRun->setProgram(program);
+    connect(m_checkRun.get(), &sdk::Process::started, this, [this]() {
+        setCheck(Check::Found);
+        m_checkRun->terminate();
+    });
+    connect(m_checkRun.get(), &sdk::Process::finished, this, [this]() {
+        if (m_check == Check::Looking) {
+            m_checkError = m_checkRun->error();
+            setCheck(Check::Missing);
+        }
+    });
+    setCheck(Check::Looking);
+    m_checkRun->start();
+}
+
+void ConfiguredAgents::setCheck(Check check)
+{
+    if (check != Check::Missing) {
+        m_checkError.clear();
+    }
+    m_check = check;
+    emit executableStatusChanged();
 }
 
 void ConfiguredAgents::store() const
