@@ -177,12 +177,12 @@ private slots:
         QTRY_COMPARE(chat.state(), QString("ready"));
         QCOMPARE(chat.agentName(), QString("Stand-in"));
         // The modes as an option (the agent has no mode among its options); the boolean one left out.
-        QCOMPARE(chat.options().size(), 2);
+        QCOMPARE(chat.options().size(), 3);
         QCOMPARE(chat.options().at(0).toMap().value("id").toString(), QString(modesOption));
         QCOMPARE(chat.options().at(1).toMap().value("currentName").toString(), QString("Fast"));
         chat.setOption("model", "smart");
         QTRY_COMPARE(chat.options().at(1).toMap().value("currentName").toString(), QString("Smart"));
-        QCOMPARE(chat.options().size(), 2);
+        QCOMPARE(chat.options().size(), 3);
         chat.setOption(modesOption, "code");
         QTRY_COMPARE(chat.options().at(0).toMap().value("currentName").toString(), QString("Code"));
         QTRY_COMPARE(chat.commands().size(), 2);

@@ -49,6 +49,15 @@ QJsonArray options(const QString &model)
              }}}
         },
         QJsonObject{{"id", "brave"}, {"name", "Brave"}, {"type", "boolean"}, {"currentValue", true}},
+        QJsonObject{
+            {"id", "workflow"},
+            {"name", "Workflow"},
+            {"description", "Prefer workflows"},
+            {"type", "select"},
+            {"currentValue", "off"},
+            {"options",
+             QJsonArray{QJsonObject{{"value", "off"}, {"name", "Off"}}, QJsonObject{{"value", "on"}, {"name", "On"}}}}
+        },
     };
 }
 

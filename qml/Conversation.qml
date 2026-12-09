@@ -59,6 +59,24 @@ Item {
         }
     }
 
+    // A session setting's icon by its category (the ACP's); empty: none, its name is shown.
+    function symbolOfCategory(category: string): string {
+        switch (category) {
+        case "model":
+            return "cpu";
+        case "mode":
+            return "slider.horizontal.3";
+        case "thought_level":
+            return "brain";
+        case "speed":
+            return "hare";
+        case "model_config":
+            return "gearshape";
+        default:
+            return "";
+        }
+    }
+
     function statusSymbol(status: string): string {
         switch (status) {
         case "completed":
@@ -579,7 +597,10 @@ Item {
 
                                 required property var modelData
 
-                                width: Math.min(optionRow.implicitWidth + 12, 160)
+                                // An icon for the categories the ACP names; the rest say their name.
+                                readonly property string symbol: conversation.symbolOfCategory(modelData.category)
+
+                                width: Math.min(optionRow.implicitWidth + 12, 180)
                                 implicitHeight: 22
                                 hoverEnabled: true
                                 onClicked: {
@@ -599,9 +620,16 @@ Item {
                                         width: Math.min(implicitWidth, parent.width)
                                         spacing: 3
 
+                                        IconImage {
+                                            visible: optionButton.symbol !== ""
+                                            name: optionButton.symbol
+                                            sourceSize.width: 11
+                                            sourceSize.height: 11
+                                            color: SystemColors.secondaryLabel
+                                        }
                                         Label {
                                             Layout.fillWidth: true
-                                            text: optionButton.modelData.currentName
+                                            text: optionButton.symbol !== "" ? optionButton.modelData.currentName : qsTr("%1: %2").arg(optionButton.modelData.name).arg(optionButton.modelData.currentName)
                                             elide: Text.ElideRight
                                             font.pixelSize: 11
                                             color: SystemColors.secondaryLabel
@@ -616,7 +644,7 @@ Item {
                                 }
 
                                 HelpTag {
-                                    text: optionButton.modelData.description || optionButton.modelData.name
+                                    text: optionButton.modelData.description ? qsTr("%1: %2").arg(optionButton.modelData.name).arg(optionButton.modelData.description) : optionButton.modelData.name
                                 }
                             }
                         }
@@ -684,6 +712,12 @@ Item {
             Component.onCompleted: Qt.callLater(valuesMenu.popup)
             onClosed: Qt.callLater(() => optionMenu.active = false)
 
+            // The setting's name, as a title.
+            MenuItem {
+                text: optionMenu.option.name ?? ""
+                enabled: false
+            }
+            MenuSeparator {}
             Instantiator {
                 model: optionMenu.option.options ?? []
 
@@ -696,7 +730,7 @@ Item {
                     onTriggered: conversation.chat.setOption(optionMenu.option.id, modelData.value)
                 }
 
-                onObjectAdded: (index, object) => valuesMenu.insertItem(index, object)
+                onObjectAdded: (index, object) => valuesMenu.insertItem(index + 2, object)
                 onObjectRemoved: (index, object) => valuesMenu.removeItem(object)
             }
         }
