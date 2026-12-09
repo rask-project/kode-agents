@@ -6,6 +6,7 @@ import QtQuick.Controls.impl
 import QtQuick.Layouts
 import QtQuick.Templates as T
 
+import Kode.Sdk
 import Rask.Controls
 import Rask.Platform
 
@@ -182,17 +183,32 @@ Item {
                     id: userView
 
                     Rectangle {
-                        implicitHeight: userText.implicitHeight + 12
+                        implicitHeight: userColumn.implicitHeight + 12
                         radius: 8
                         color: Qt.alpha(SystemColors.controlAccent, 0.18)
 
-                        PlainView {
-                            id: userText
+                        Column {
+                            id: userColumn
 
                             x: 8
                             y: 6
                             width: parent.width - 16
-                            markdown: row.text
+                            spacing: 2
+
+                            PlainView {
+                                width: parent.width
+                                markdown: row.text
+                            }
+                            // What it sent along.
+                            Label {
+                                width: parent.width
+                                visible: row.detail !== ""
+                                text: "📎 " + row.detail
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 10
+                                color: SystemColors.secondaryLabel
+                            }
                         }
                     }
                 }
@@ -617,6 +633,74 @@ Item {
                 width: parent.width - 12
                 spacing: 4
 
+                // What the next prompt sends along; × leaves one out.
+                Flow {
+                    Layout.fillWidth: true
+                    visible: conversation.chat.attachments.length > 0
+                    spacing: 4
+
+                    Repeater {
+                        model: conversation.chat.attachments
+
+                        delegate: Rectangle {
+                            id: chip
+
+                            required property string modelData
+                            required property int index
+
+                            width: Math.min(chipRow.implicitWidth + 12, composerColumn.width)
+                            height: 20
+                            radius: 5
+                            color: Qt.alpha(SystemColors.label, 0.08)
+
+                            RowLayout {
+                                id: chipRow
+
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 4
+                                spacing: 4
+
+                                IconImage {
+                                    name: chip.modelData.startsWith(qsTr("Problems")) ? "exclamationmark.triangle" : "doc.text"
+                                    sourceSize.width: 10
+                                    sourceSize.height: 10
+                                    color: SystemColors.secondaryLabel
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: chip.modelData
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideMiddle
+                                    font.pixelSize: 11
+                                }
+                                T.AbstractButton {
+                                    id: unattach
+
+                                    implicitWidth: 14
+                                    implicitHeight: 14
+                                    hoverEnabled: true
+                                    onClicked: conversation.chat.removeAttachment(chip.index)
+
+                                    background: Rectangle {
+                                        radius: 3
+                                        color: unattach.hovered ? Qt.alpha(SystemColors.label, 0.14) : "transparent"
+                                    }
+                                    contentItem: Item {
+                                        IconImage {
+                                            anchors.centerIn: parent
+                                            name: "xmark"
+                                            sourceSize.width: 7
+                                            sourceSize.height: 7
+                                            color: SystemColors.secondaryLabel
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Flickable {
                     id: promptScroll
 
@@ -690,6 +774,35 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 4
+
+                    T.AbstractButton {
+                        id: attachButton
+
+                        Layout.alignment: Qt.AlignBottom
+                        implicitWidth: 22
+                        implicitHeight: 22
+                        hoverEnabled: true
+                        enabled: Workspace.activeDocument !== null
+                        onClicked: attachMenu.active = true
+
+                        background: Rectangle {
+                            radius: 6
+                            color: attachButton.hovered ? Qt.alpha(SystemColors.label, attachButton.down ? 0.14 : 0.08) : "transparent"
+                        }
+                        contentItem: Item {
+                            IconImage {
+                                anchors.centerIn: parent
+                                name: "paperclip"
+                                sourceSize.width: 13
+                                sourceSize.height: 13
+                                color: attachButton.enabled ? SystemColors.secondaryLabel : SystemColors.tertiaryLabel
+                            }
+                        }
+
+                        HelpTag {
+                            text: qsTr("Send the document in view, its selection or its problems along")
+                        }
+                    }
 
                     // The settings, wrapped as the panel narrows; then the context in use.
                     Flow {
@@ -840,6 +953,36 @@ Item {
 
                 onObjectAdded: (index, object) => valuesMenu.insertItem(index + 2, object)
                 onObjectRemoved: (index, object) => valuesMenu.removeItem(object)
+            }
+        }
+    }
+
+    Loader {
+        id: attachMenu
+
+        active: false
+        sourceComponent: Menu {
+            id: contextMenu
+
+            readonly property var view: Workspace.activeView
+
+            popupType: Popup.Native
+
+            Component.onCompleted: Qt.callLater(contextMenu.popup)
+            onClosed: Qt.callLater(() => attachMenu.active = false)
+
+            MenuItem {
+                text: qsTr("Document “%1”").arg(Workspace.activeDocument?.name ?? "")
+                onTriggered: conversation.chat.attach("document")
+            }
+            MenuItem {
+                text: qsTr("Selection")
+                enabled: contextMenu.view !== null && contextMenu.view.selectionEnd > contextMenu.view.selectionStart
+                onTriggered: conversation.chat.attach("selection")
+            }
+            MenuItem {
+                text: qsTr("Problems")
+                onTriggered: conversation.chat.attach("problems")
             }
         }
     }

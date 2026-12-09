@@ -1,0 +1,45 @@
+#pragma once
+
+#include <QJsonArray>
+#include <QList>
+#include <QString>
+#include <QUrl>
+
+#include <functional>
+
+namespace kode::plugins::agents
+{
+
+// Something of the editor's sent along with a prompt, read when attached.
+struct Attachment {
+    enum class Kind : quint8 {
+        Document,
+        Selection,
+        Problems
+    };
+
+    QUrl url;
+    QString name;
+    // A selection's text, the problems' lines; a document's is read when sent.
+    QString text;
+    // A selection's lines, 1-based.
+    qint64 firstLine{0};
+    qint64 lastLine{0};
+    Kind kind{Kind::Document};
+};
+
+// The agent's URI for a file: on a host, its path there.
+[[nodiscard]] QString agentUri(const QUrl &url);
+// How the composer and the transcript name it: "Main.qml", "Main.qml:12–20", "Problems in Main.qml".
+[[nodiscard]] QString attachmentLabel(const Attachment &attachment);
+// The prompt's blocks: its text, then each attachment — a resource where the agent
+// takes embedded context (`embedded`), else a link or text. `documentText` gives a
+// document's text when sent.
+[[nodiscard]] QJsonArray promptBlocks(
+    const QString &text,
+    const QList<Attachment> &attachments,
+    bool embedded,
+    const std::function<QString(const QUrl &)> &documentText
+);
+
+} // namespace kode::plugins::agents

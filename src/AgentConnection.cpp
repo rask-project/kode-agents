@@ -1,10 +1,13 @@
 #include "AgentConnection.h"
 
+#include "ClientFiles.h"
+
 #include "Chat.h"
 
 #include <Kode/Sdk/JsonRpc.h>
 #include <Kode/Sdk/Process.h>
 
+#include <QFileInfo>
 #include <QJsonArray>
 
 using namespace Qt::StringLiterals;
@@ -32,9 +35,20 @@ AgentConnection::AgentConnection(AgentConfig agent, const QUrl &folder, QObject 
     , m_agent{std::move(agent)}
 {
     m_process->setFolder(folder);
-    m_process->setProgram(m_agent.executable);
-    m_process->setArguments(splitArguments(m_agent.arguments));
-    m_process->setEnvironment(environmentChanges(m_agent.environment));
+    if (folder.scheme() == u"ssh"_s) {
+        // On a host: the program by name on its PATH, this Mac's folders meaning nothing there.
+        const HostCommand command{withEnvironment(
+            QFileInfo{m_agent.executable}.fileName(),
+            splitArguments(m_agent.arguments),
+            environmentChanges(m_agent.environment)
+        )};
+        m_process->setProgram(command.program);
+        m_process->setArguments(command.arguments);
+    } else {
+        m_process->setProgram(m_agent.executable);
+        m_process->setArguments(splitArguments(m_agent.arguments));
+        m_process->setEnvironment(environmentChanges(m_agent.environment));
+    }
     m_rpc->setFraming(sdk::JsonRpc::Lines);
     m_rpc->setProcess(m_process.get());
     connect(m_rpc.get(), &sdk::JsonRpc::notified, this, &AgentConnection::notified);
@@ -79,7 +93,9 @@ void AgentConnection::initialized(const QJsonObject &result)
         fail(tr("The agent speaks the ACP's version %1; Kode speaks %2.").arg(version).arg(kProtocolVersion));
         return;
     }
-    m_canLoad = result.value(u"agentCapabilities"_s).toObject().value(u"loadSession"_s).toBool();
+    const QJsonObject capabilities{result.value(u"agentCapabilities"_s).toObject()};
+    m_canLoad = capabilities.value(u"loadSession"_s).toBool();
+    m_embedsContext = capabilities.value(u"promptCapabilities"_s).toObject().value(u"embeddedContext"_s).toBool();
     for (const auto &value : result.value(u"authMethods"_s).toArray()) {
         const QJsonObject method{value.toObject()};
         // A terminal sign-in is the client's to run: not offered (no auth.terminal).

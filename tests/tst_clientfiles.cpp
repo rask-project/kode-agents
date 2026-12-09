@@ -1,4 +1,8 @@
 #include "ClientFiles.h"
+#include "PromptContext.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
 
 #include <QtTest>
 
@@ -23,6 +27,45 @@ class TstClientFiles : public QObject
     Q_OBJECT
 
 private slots:
+    void runsOnAHostThroughEnv()
+    {
+        QCOMPARE(withEnvironment("npx", {"a"}, {}).program, QString("npx"));
+        const HostCommand command{withEnvironment("npx", {"a"}, {{"KEY", "v"}, {"GONE", ""}})};
+        QCOMPARE(command.program, QString("env"));
+        QCOMPARE(command.arguments, QStringList({"-u", "GONE", "KEY=v", "npx", "a"}));
+    }
+
+    void sendsContextAlong()
+    {
+        const QUrl here{QUrl::fromLocalFile("/p/Main.qml")};
+        const QUrl host{"ssh://me@box/home/me/main.cpp"};
+        QCOMPARE(agentUri(host), QString("file:///home/me/main.cpp"));
+        const QList<Attachment> attached{
+            {.url = here, .name = "Main.qml"},
+            {.url = here,
+             .name = "Main.qml",
+             .text = "Item {}",
+             .firstLine = 3,
+             .lastLine = 4,
+             .kind = Attachment::Kind::Selection},
+            {.url = host, .name = "main.cpp", .text = "1:1 error: x", .kind = Attachment::Kind::Problems},
+        };
+        QCOMPARE(attachmentLabel(attached.at(1)), QString("Main.qml:3\u20134"));
+        const auto text{[](const QUrl &) { return QString("whole"); }};
+
+        const QJsonArray embedded(promptBlocks("fix", attached, true, text));
+        QCOMPARE(embedded.size(), 4);
+        QCOMPARE(embedded.at(0)["text"].toString(), QString("fix"));
+        QCOMPARE(embedded.at(1)["resource"]["text"].toString(), QString("whole"));
+        QCOMPARE(embedded.at(2)["resource"]["uri"].toString(), QString("file:///p/Main.qml#L3-L4"));
+        QCOMPARE(embedded.at(3)["text"].toString(), QString("Problems in /home/me/main.cpp:\n1:1 error: x"));
+
+        // Without embedded context: a link, and the selection as text.
+        const QJsonArray plain(promptBlocks("fix", attached, false, text));
+        QCOMPARE(plain.at(1)["type"].toString(), QString("resource_link"));
+        QVERIFY(plain.at(2)["text"].toString().startsWith("/p/Main.qml, lines 3\u20134:\n```\nItem {}"));
+    }
+
     void readsLines()
     {
         const QString text{"a\nb\nc\nd"};

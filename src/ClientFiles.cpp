@@ -96,4 +96,19 @@ bool keepWithin(QByteArray &output, qint64 limit)
     return true;
 }
 
+HostCommand withEnvironment(const QString &program, const QStringList &arguments, const QVariantMap &environment)
+{
+    if (environment.isEmpty()) {
+        return {.program = program, .arguments = arguments};
+    }
+    QStringList command;
+    for (const auto &[name, value] : environment.asKeyValueRange()) {
+        const QString text{value.toString()};
+        command += text.isEmpty() ? QStringList{u"-u"_s, name} : QStringList{name + u"="_s + text};
+    }
+    command.append(program);
+    command += arguments;
+    return {.program = u"env"_s, .arguments = command};
+}
+
 } // namespace kode::plugins::agents

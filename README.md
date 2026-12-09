@@ -27,6 +27,10 @@ for Accept (Review shows them in Kode's diff view; into an open document as
 one undo step, else written), its commands run where the folder is, their
 output in the tool call.
 
+Stage A4 (under way): the composer's paperclip sends the document in view,
+its selection or its problems along (SDK 1.11); on an `ssh://` folder the
+agent runs on the host, found there by name.
+
 ## Building
 
 Against Kode's plugin SDK: the `KodeSdk-<version>-macos-arm64.tar.xz` of a
@@ -72,6 +76,7 @@ publishes the zip and its SHA-256 on a GitHub Release.
   the draft being edited, kept by Save.
 - `src/SessionOptions`: config options, modes, commands, usage and a
   turn's line from the ACP's JSON (pure).
+- `src/PromptContext`: a prompt's blocks with what is attached (pure).
 - `src/ClientFiles`: paths, lines, edits from a diff, an output's limit
   (pure); `src/Terminal`: an agent's command (`terminal/*`).
 - `src/Transcript`: a session's conversation from its `session/update`s

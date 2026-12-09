@@ -8,6 +8,7 @@
 #include <Kode/Sdk/DocumentRef.h>
 #include <Kode/Sdk/Files.h>
 #include <Kode/Sdk/JsonRpc.h>
+#include <Kode/Sdk/ViewRef.h>
 #include <Kode/Sdk/Workspace.h>
 
 #include <QDateTime>
@@ -54,6 +55,43 @@ QList<LineRun> runsOf(const QList<sdk::LineChange> &changes)
         };
     });
     return runs;
+}
+
+// A document's problems as lines for the agent: "12:5 error: message [code]".
+QString problemLines(const QList<sdk::Problem> &problems)
+{
+    QStringList lines;
+    for (const sdk::Problem &problem : problems) {
+        const QString severity{
+            problem.severity == sdk::Problem::Error     ? u"error"_s
+            : problem.severity == sdk::Problem::Warning ? u"warning"_s
+                                                        : u"note"_s
+        };
+        const QString code{problem.code.isEmpty() ? QString{} : u" ["_s + problem.code + u"]"_s};
+        lines.append(
+            u"%1:%2 %3: %4%5"_s.arg(problem.line + 1).arg(problem.column + 1).arg(severity, problem.message, code)
+        );
+    }
+    return lines.join(u'\n');
+}
+
+// The active view's selection, else nothing.
+std::optional<Attachment> selectionOf(const sdk::ViewRef *view)
+{
+    const sdk::DocumentRef *const document{view == nullptr ? nullptr : view->document()};
+    if (document == nullptr || view->selectionEnd() <= view->selectionStart()) {
+        return std::nullopt;
+    }
+    const qint64 start{view->selectionStart()};
+    const qint64 end{view->selectionEnd()};
+    return Attachment{
+        .url = document->url(),
+        .name = document->name(),
+        .text = document->textRange(start, end - start),
+        .firstLine = document->lineAt(start) + 1,
+        .lastLine = document->lineAt(end - 1) + 1,
+        .kind = Attachment::Kind::Selection,
+    };
 }
 
 QJsonObject allSessions()
@@ -216,7 +254,7 @@ void Chat::send(const QString &text)
     if (m_state != u"ready"_s || rpc() == nullptr || text.trimmed().isEmpty()) {
         return;
     }
-    m_transcript.addUser(text);
+    m_transcript.addUser(text, attachments());
     if (m_title.isEmpty()) {
         constexpr qsizetype titleLength{80};
         setTitle(text.section(u'\n', 0, 0).left(titleLength));
@@ -224,10 +262,17 @@ void Chat::send(const QString &text)
     setState(u"busy"_s);
     m_turn.start();
     m_writing.reset();
+    const auto documentText{[](const QUrl &url) {
+        const sdk::Workspace *const workspace{sdk::Workspace::shared()};
+        const sdk::DocumentRef *const document{workspace == nullptr ? nullptr : workspace->document(url)};
+        return document == nullptr ? QString{} : document->text();
+    }};
     const QJsonObject params{
         {u"sessionId"_s, m_sessionId},
-        {u"prompt"_s, QJsonArray{QJsonObject{{u"type"_s, u"text"_s}, {u"text"_s, text}}}},
+        {u"prompt"_s, promptBlocks(text, m_attachments, m_connection->embedsContext(), documentText)},
     };
+    m_attachments.clear();
+    emit attachmentsChanged();
     rpc()->request(u"session/prompt"_s, params, this, [this](std::expected<QJsonValue, sdk::JsonRpc::Error> answer) {
         if (!answer) {
             m_transcript.addNotice(answer.error().message);
@@ -243,6 +288,56 @@ void Chat::send(const QString &text)
         remember();
         setState(u"ready"_s);
     });
+}
+
+QStringList Chat::attachments() const
+{
+    QStringList labels;
+    std::ranges::transform(m_attachments, std::back_inserter(labels), attachmentLabel);
+    return labels;
+}
+
+void Chat::attach(const QString &kind)
+{
+    const sdk::Workspace *const workspace{sdk::Workspace::shared()};
+    const sdk::DocumentRef *const document{workspace == nullptr ? nullptr : workspace->activeDocument()};
+    if (document == nullptr) {
+        return;
+    }
+    std::optional<Attachment> attachment;
+    if (kind == u"selection"_s) {
+        attachment = selectionOf(workspace->activeView());
+    } else if (kind == u"problems"_s) {
+        const QString lines{problemLines(document->problems())};
+        if (!lines.isEmpty()) {
+            attachment = Attachment{
+                .url = document->url(),
+                .name = document->name(),
+                .text = lines,
+                .kind = Attachment::Kind::Problems,
+            };
+        }
+    } else {
+        attachment = Attachment{.url = document->url(), .name = document->name()};
+    }
+    if (!attachment) {
+        return;
+    }
+    // Attached again: the newer replaces it.
+    m_attachments.removeIf([&attachment](const Attachment &other) {
+        return other.kind == attachment->kind && other.url == attachment->url;
+    });
+    m_attachments.append(*std::move(attachment));
+    emit attachmentsChanged();
+}
+
+void Chat::removeAttachment(qint32 index)
+{
+    if (index < 0 || index >= m_attachments.size()) {
+        return;
+    }
+    m_attachments.removeAt(index);
+    emit attachmentsChanged();
 }
 
 void Chat::cancel()

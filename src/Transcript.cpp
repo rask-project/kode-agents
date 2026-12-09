@@ -148,10 +148,11 @@ void Transcript::apply(const QJsonObject &update)
     }
 }
 
-void Transcript::addUser(const QString &text)
+void Transcript::addUser(const QString &text, const QStringList &attached)
 {
     Item user{itemOf(u"user"_s)};
     user.text = text;
+    user.detail = attached.join(u" · "_s);
     append(std::move(user));
 }
 

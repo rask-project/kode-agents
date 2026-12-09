@@ -47,6 +47,8 @@ public:
     [[nodiscard]] State state() const noexcept { return m_state; }
     [[nodiscard]] QString error() const { return m_error; }
     [[nodiscard]] bool canLoad() const noexcept { return m_canLoad; }
+    // It takes files' text in a prompt (promptCapabilities.embeddedContext).
+    [[nodiscard]] bool embedsContext() const noexcept { return m_embedsContext; }
     // The ways the agent offers to sign in: each {id, name, description}.
     [[nodiscard]] QVariantList authMethods() const { return m_authMethods; }
     // While Ready (its process running).
@@ -75,6 +77,7 @@ private:
     QString m_error;
     State m_state{State::Starting};
     bool m_canLoad{false};
+    bool m_embedsContext{false};
 };
 
 } // namespace kode::plugins::agents

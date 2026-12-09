@@ -30,9 +30,16 @@ Terminal::Terminal(QString id, const QJsonObject &params, const QUrl &folder, QO
     }
     const QString cwd{params.value(u"cwd"_s).toString()};
     // stderr with stdout, as a terminal shows them: through sh, here or on a host.
-    m_process->setProgram(u"/bin/sh"_s);
-    m_process->setArguments(QStringList{u"-c"_s, u"exec \"$0\" \"$@\" 2>&1"_s, command} + arguments);
-    m_process->setEnvironment(environment);
+    const QStringList shell{QStringList{u"-c"_s, u"exec \"$0\" \"$@\" 2>&1"_s, command} + arguments};
+    if (folder.scheme() == u"ssh"_s) {
+        const HostCommand onHost{withEnvironment(u"/bin/sh"_s, shell, environment)};
+        m_process->setProgram(onHost.program);
+        m_process->setArguments(onHost.arguments);
+    } else {
+        m_process->setProgram(u"/bin/sh"_s);
+        m_process->setArguments(shell);
+        m_process->setEnvironment(environment);
+    }
     m_process->setFolder(cwd.isEmpty() ? folder : fileUrl(folder, cwd));
     connect(m_process.get(), &sdk::Process::readyRead, this, [this]() {
         m_output += m_process->readAll();

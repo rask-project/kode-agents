@@ -2,7 +2,9 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
+#include <QVariantMap>
 
 namespace kode::plugins::agents
 {
@@ -38,5 +40,14 @@ struct TextEdit {
 // `output` kept within `limit` bytes of UTF-8 by dropping its start at a character's
 // boundary (terminal/output's outputByteLimit); whether it dropped any.
 [[nodiscard]] bool keepWithin(QByteArray &output, qint64 limit);
+
+// A program run on a host with `environment` (empty: unset), which a host's
+// process does not take: through env(1).
+struct HostCommand {
+    QString program;
+    QStringList arguments;
+};
+[[nodiscard]] HostCommand
+withEnvironment(const QString &program, const QStringList &arguments, const QVariantMap &environment);
 
 } // namespace kode::plugins::agents

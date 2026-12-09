@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QJsonObject>
+#include <QStringList>
 #include <QVariant>
 
 namespace kode::plugins::agents
@@ -62,7 +63,8 @@ public:
 
     // A session/update's `update`.
     void apply(const QJsonObject &update);
-    void addUser(const QString &text);
+    // `attached`: what was sent along, by label.
+    void addUser(const QString &text, const QStringList &attached = {});
     void addNotice(const QString &text);
     void addStats(const QString &text);
     // A session/request_permission: its JSON-RPC id, the tool call it is for, its options.

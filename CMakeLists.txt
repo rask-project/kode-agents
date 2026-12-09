@@ -20,6 +20,8 @@ add_library(agents_core STATIC
     src/AgentConfig.cpp
     src/ClientFiles.h
     src/ClientFiles.cpp
+    src/PromptContext.h
+    src/PromptContext.cpp
     src/Registry.h
     src/Registry.cpp
     src/SessionOptions.h

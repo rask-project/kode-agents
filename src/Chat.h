@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AgentConnection.h"
+#include "PromptContext.h"
 #include "SessionOptions.h"
 #include "Terminal.h"
 #include "Transcript.h"
@@ -59,6 +60,8 @@ class Chat : public QObject
     Q_PROPERTY(QVariantList commands READ commands NOTIFY commandsChanged)
     // The context in use and the session's cost ("45k of 200k · $0.42"); empty: not told.
     Q_PROPERTY(QString usage READ usage NOTIFY usageChanged)
+    // What the next prompt sends along, by label.
+    Q_PROPERTY(QStringList attachments READ attachments NOTIFY attachmentsChanged)
 public:
     // A session of `connection`'s agent in `folder`: `loadId`'s, else a new one.
     Chat(AgentConnection &connection, QUrl folder, QString loadId, QObject *parent = nullptr);
@@ -78,10 +81,15 @@ public:
     [[nodiscard]] QVariantList options() const { return m_options; }
     [[nodiscard]] QVariantList commands() const { return m_commands; }
     [[nodiscard]] QString usage() const { return m_usage; }
+    [[nodiscard]] QStringList attachments() const;
     [[nodiscard]] const AgentConnection *connection() const { return m_connection; }
     [[nodiscard]] QString sessionId() const { return m_sessionId; }
 
     Q_INVOKABLE void send(const QString &text);
+    // The active document ("document"), its selection ("selection") or its problems
+    // ("problems") sent with the next prompt; nothing when there are none.
+    Q_INVOKABLE void attach(const QString &kind);
+    Q_INVOKABLE void removeAttachment(qint32 index);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void authenticate(const QString &methodId);
     // The permission of the transcript's `row` answered with its option `optionId`.
@@ -109,6 +117,7 @@ signals:
     void optionsChanged();
     void commandsChanged();
     void usageChanged();
+    void attachmentsChanged();
 
 private:
     void connectionChanged();
@@ -150,6 +159,7 @@ private:
     WritingMeter m_writing;
     QVariantList m_options;
     QVariantList m_commands;
+    QList<Attachment> m_attachments;
     QList<PendingWrite> m_writes;
     QUrl m_folder;
     QString m_state;
