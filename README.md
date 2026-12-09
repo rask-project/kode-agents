@@ -14,7 +14,10 @@ Plugins > Agents — each from the registry's template (with its icon) or
 Stage A2 (under way): the Agent page in the right panel — a conversation
 with one of them in the window's folder: messages (Markdown through the
 Markdown plugin), thoughts, tool calls, the plan, permission requests as
-buttons, Stop, past sessions.
+buttons, Stop, past sessions; the session's settings the agent offers
+(model, mode, thought level: its config options), its `/` commands
+completed as they are typed, the context in use and the cost, each turn's
+time and tokens (the agent's count when it tells it, else estimated).
 
 ## Building
 
@@ -59,13 +62,15 @@ publishes the zip and its SHA-256 on a GitHub Release.
   folder), the icons' `currentColor` replaced, rendered to PNGs on a worker.
 - `src/ConfiguredAgents`: the agents configured (the plugin's settings) and
   the draft being edited, kept by Save.
+- `src/SessionOptions`: config options, modes, commands, usage and a
+  turn's line from the ACP's JSON (pure).
 - `src/Transcript`: a session's conversation from its `session/update`s
   (pure); `src/Chat`: a folder's agent process and the ACP over its stdio,
   the sessions kept; `src/Chats`: the QML singleton, a `Chat` per folder.
 - `qml/SettingsPage.qml`: the registry and Add, the list, the form, the
   consent; `qml/AgentPage.qml`: the conversation.
 - `tests/`: `tst_registry` (the parsing), `tst_agentconfig`,
-  `tst_transcript`, `tst_chat` (against `acp-standin`, a stand-in agent).
+  `tst_transcript`, `tst_sessionoptions`, `tst_chat` (against `acp-standin`, a stand-in agent).
 - `tools/fetch-sdk.sh`: Kode's SDK from its releases.
 - `.github/workflows/`: `ci.yml` (build, tests, qmllint, the zip as an
   artifact) and `release.yml` (a `v*` tag: the zip on a GitHub Release).

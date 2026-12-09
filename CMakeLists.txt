@@ -20,6 +20,8 @@ add_library(agents_core STATIC
     src/AgentConfig.cpp
     src/Registry.h
     src/Registry.cpp
+    src/SessionOptions.h
+    src/SessionOptions.cpp
     src/Transcript.h
     src/Transcript.cpp
 )

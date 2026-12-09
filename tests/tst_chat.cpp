@@ -1,5 +1,6 @@
 #include "AgentConfig.h"
 #include "Chat.h"
+#include "SessionOptions.h"
 
 #include <Kode/Sdk/Host.h>
 #include <Kode/Sdk/Process.h>
@@ -145,8 +146,22 @@ private slots:
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settings.path());
         const QList<AgentConfig> agents{
-            AgentConfig{.name = "Stand-in", .templateId = {}, .iconUrl = {}, .executable = STANDIN, .arguments = {}, .environment = {}},
-            AgentConfig{.name = "Missing", .templateId = {}, .iconUrl = {}, .executable = "/no/such/agent", .arguments = {}, .environment = {}},
+            AgentConfig{
+                .name = "Stand-in",
+                .templateId = {},
+                .iconUrl = {},
+                .executable = STANDIN,
+                .arguments = {},
+                .environment = {}
+            },
+            AgentConfig{
+                .name = "Missing",
+                .templateId = {},
+                .iconUrl = {},
+                .executable = "/no/such/agent",
+                .arguments = {},
+                .environment = {}
+            },
         };
         QSettings{}.setValue(agentsKey, agentsToJson(agents));
     }
@@ -158,6 +173,17 @@ private slots:
         QTRY_COMPARE(chat.state(), QString("ready"));
         QCOMPARE(chat.agentName(), QString("Stand-in"));
         QVERIFY(chat.canLoad());
+        // The modes as an option (the agent has no mode among its options); the boolean one left out.
+        QCOMPARE(chat.options().size(), 2);
+        QCOMPARE(chat.options().at(0).toMap().value("id").toString(), QString(modesOption));
+        QCOMPARE(chat.options().at(1).toMap().value("currentName").toString(), QString("Fast"));
+        chat.setOption("model", "smart");
+        QTRY_COMPARE(chat.options().at(1).toMap().value("currentName").toString(), QString("Smart"));
+        QCOMPARE(chat.options().size(), 2);
+        chat.setOption(modesOption, "code");
+        QTRY_COMPARE(chat.options().at(0).toMap().value("currentName").toString(), QString("Code"));
+        QTRY_COMPARE(chat.commands().size(), 2);
+        QCOMPARE(chat.commandsMatching("/we").size(), 1);
 
         chat.send("hi");
         QCOMPARE(chat.state(), QString("busy"));
@@ -167,6 +193,8 @@ private slots:
         QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("Hello world"));
         QCOMPARE(transcript.items().at(rowOf(transcript, "plan")).entries.size(), 1);
         QCOMPARE(transcript.items().at(rowOf(transcript, "tool")).status, QString("completed"));
+        QVERIFY(transcript.items().at(rowOf(transcript, "stats")).text.contains("~3 tokens"));
+        QCOMPARE(chat.usage(), QString("45k of 200k · $0.42"));
         // Remembered for the folder, titled by the agent.
         QCOMPARE(chat.sessions().size(), 1);
         QCOMPARE(chat.sessions().constFirst().toMap().value("title").toString(), QString("Greeting"));
@@ -182,7 +210,8 @@ private slots:
         chat.send("slow");
         chat.cancel();
         QTRY_COMPARE(chat.state(), QString("ready"));
-        QCOMPARE(transcript.items().constLast().kind, QString("notice"));
+        QCOMPARE(transcript.items().at(transcript.items().size() - 2).text, QString("Stopped."));
+        QCOMPARE(transcript.items().constLast().kind, QString("stats"));
 
         chat.stop();
         QCOMPARE(chat.state(), QString("stopped"));

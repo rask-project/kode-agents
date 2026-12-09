@@ -148,6 +148,13 @@ void Transcript::addNotice(const QString &text)
     append(std::move(notice));
 }
 
+void Transcript::addStats(const QString &text)
+{
+    Item stats{itemOf(u"stats"_s)};
+    stats.text = text;
+    append(std::move(stats));
+}
+
 void Transcript::addPermission(const QVariant &requestId, const QJsonObject &toolCall, const QJsonArray &options)
 {
     QVariantList entries;

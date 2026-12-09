@@ -1,6 +1,7 @@
 #include "Chat.h"
 
 #include "AgentConfig.h"
+#include "SessionOptions.h"
 
 #include <Kode/Sdk/JsonRpc.h>
 #include <Kode/Sdk/Process.h>
@@ -93,6 +94,11 @@ void Chat::launch(qint32 row, const QString &loadId)
     m_canLoad = false;
     m_titled = !loadId.isEmpty();
     m_transcript.clear();
+    setOptions({});
+    m_commands.clear();
+    emit commandsChanged();
+    m_usage.clear();
+    emit usageChanged();
 
     m_process = std::make_unique<sdk::Process>();
     m_process->setFolder(m_folder);
@@ -172,6 +178,7 @@ void Chat::openSession()
                 return;
             }
             m_sessionId = loading ? m_loadId : answer->toObject().value(u"sessionId"_s).toString();
+            sessionOpened(answer->toObject());
             if (!loading && !m_loadId.isEmpty()) {
                 m_transcript.addNotice(tr("%1 cannot load a past session: this is a new one.").arg(m_agentName));
             }
@@ -212,6 +219,10 @@ void Chat::send(const QString &text)
         remember(text.section(u'\n', 0, 0).left(80));
     }
     setState(u"busy"_s);
+    m_turn.start();
+    m_written = 0;
+    m_firstWriting = -1;
+    m_lastWriting = 0;
     const QJsonObject params{
         {u"sessionId"_s, m_sessionId},
         {u"prompt"_s, QJsonArray{QJsonObject{{u"type"_s, u"text"_s}, {u"text"_s, text}}}},
@@ -228,6 +239,7 @@ void Chat::send(const QString &text)
         } else if (reason == u"max_tokens"_s || reason == u"max_turn_requests"_s) {
             m_transcript.addNotice(tr("The agent stopped: it reached its limit."));
         }
+        turnEnded(answer ? answer->toObject() : QJsonObject{});
         remember({});
         setState(u"ready"_s);
     });
@@ -266,6 +278,135 @@ void Chat::answerPermission(qint32 row, const QString &optionId, const QString &
     );
 }
 
+void Chat::setOption(const QString &id, const QString &value)
+{
+    if (m_rpc == nullptr || m_sessionId.isEmpty()) {
+        return;
+    }
+    const sdk::JsonRpc *const rpc{m_rpc.get()};
+    if (id == QString::fromLatin1(modesOption)) {
+        m_rpc->request(
+            u"session/set_mode"_s,
+            QJsonObject{{u"sessionId"_s, m_sessionId}, {u"modeId"_s, value}},
+            rpc,
+            [this, id, value](std::expected<QJsonValue, sdk::JsonRpc::Error> answer) {
+                if (!answer) {
+                    m_transcript.addNotice(answer.error().message);
+                    return;
+                }
+                setOptions(withValue(m_options, id, value));
+            }
+        );
+        return;
+    }
+    m_rpc->request(
+        u"session/set_config_option"_s,
+        QJsonObject{{u"sessionId"_s, m_sessionId}, {u"configId"_s, id}, {u"value"_s, value}},
+        rpc,
+        [this](std::expected<QJsonValue, sdk::JsonRpc::Error> answer) {
+            if (!answer) {
+                m_transcript.addNotice(answer.error().message);
+                // The options as they were.
+                emit optionsChanged();
+                return;
+            }
+            replaceConfigOptions(answer->toObject().value(u"configOptions"_s).toArray());
+        }
+    );
+}
+
+QVariantList Chat::commandsMatching(const QString &text) const
+{
+    return agents::commandsMatching(m_commands, text);
+}
+
+void Chat::sessionOpened(const QJsonObject &result)
+{
+    QVariantList options(configOptionsFrom(result.value(u"configOptions"_s).toArray()));
+    if (const QVariantMap modes{optionFromModes(result.value(u"modes"_s).toObject())};
+        !modes.isEmpty() && !hasCategory(options, u"mode"_s)) {
+        options.prepend(modes);
+    }
+    setOptions(std::move(options));
+}
+
+void Chat::replaceConfigOptions(const QJsonArray &configOptions)
+{
+    QVariantList options(configOptionsFrom(configOptions));
+    // The modes' option stays while the agent has no mode among its options.
+    const auto modes{std::ranges::find_if(m_options, [](const QVariant &option) {
+        return option.toMap().value(u"id"_s).toString() == QString::fromLatin1(modesOption);
+    })};
+    if (modes != m_options.end() && !hasCategory(options, u"mode"_s)) {
+        options.prepend(*modes);
+    }
+    setOptions(std::move(options));
+}
+
+void Chat::setOptions(QVariantList options)
+{
+    m_options = std::move(options);
+    emit optionsChanged();
+}
+
+bool Chat::applySessionUpdate(const QJsonObject &update)
+{
+    const QString kind{update.value(u"sessionUpdate"_s).toString()};
+    if (kind == u"config_option_update"_s) {
+        replaceConfigOptions(update.value(u"configOptions"_s).toArray());
+        return true;
+    }
+    if (kind == u"current_mode_update"_s) {
+        setOptions(withValue(m_options, QString::fromLatin1(modesOption), update.value(u"currentModeId"_s).toString()));
+        return true;
+    }
+    if (kind == u"available_commands_update"_s) {
+        m_commands = commandsFrom(update.value(u"availableCommands"_s).toArray());
+        emit commandsChanged();
+        return true;
+    }
+    if (kind == u"usage_update"_s) {
+        const QJsonObject cost{update.value(u"cost"_s).toObject()};
+        m_usage = contextUsage(
+            update.value(u"used"_s).toInteger(),
+            update.value(u"size"_s).toInteger(),
+            cost.value(u"amount"_s).toDouble(),
+            cost.value(u"currency"_s).toString()
+        );
+        emit usageChanged();
+        return true;
+    }
+    return false;
+}
+
+void Chat::countWriting(const QJsonObject &update)
+{
+    const QString kind{update.value(u"sessionUpdate"_s).toString()};
+    if (m_state != u"busy"_s || (kind != u"agent_message_chunk"_s && kind != u"agent_thought_chunk"_s)) {
+        return;
+    }
+    const qint64 now{m_turn.elapsed()};
+    if (m_firstWriting < 0) {
+        m_firstWriting = now;
+    }
+    m_lastWriting = now;
+    m_written += contentText(update.value(u"content"_s).toObject()).size();
+}
+
+void Chat::turnEnded(const QJsonObject &result)
+{
+    // The ACP's draft: the turn's tokens, when the agent tells them; else ~4 characters a token.
+    constexpr qint64 charactersPerToken{4};
+    const QJsonObject usage{result.value(u"usage"_s).toObject()};
+    const bool told{usage.contains(u"outputTokens"_s)};
+    const qint64 tokens{
+        told ? usage.value(u"outputTokens"_s).toInteger() + usage.value(u"thoughtTokens"_s).toInteger()
+             : (m_written + charactersPerToken - 1) / charactersPerToken
+    };
+    const qint64 writing{m_firstWriting < 0 ? 0 : m_lastWriting - m_firstWriting};
+    m_transcript.addStats(turnStats(m_turn.elapsed(), writing, tokens, !told));
+}
+
 void Chat::requested(const QVariant &id, const QString &method, const QVariant &params)
 {
     if (method == u"session/request_permission"_s) {
@@ -278,9 +419,15 @@ void Chat::requested(const QVariant &id, const QString &method, const QVariant &
 
 void Chat::notified(const QString &method, const QVariant &params)
 {
-    if (method == u"session/update"_s) {
-        m_transcript.apply(objectOf(params).value(u"update"_s).toObject());
+    if (method != u"session/update"_s) {
+        return;
     }
+    const QJsonObject update{objectOf(params).value(u"update"_s).toObject()};
+    if (applySessionUpdate(update)) {
+        return;
+    }
+    countWriting(update);
+    m_transcript.apply(update);
 }
 
 void Chat::processFinished()

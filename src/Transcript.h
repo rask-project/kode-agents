@@ -19,7 +19,7 @@ class Transcript : public QAbstractListModel
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
 public:
     enum Role : quint16 {
-        // "user", "agent", "thought", "tool", "plan", "permission", "notice".
+        // "user", "agent", "thought", "tool", "plan", "permission", "notice", "stats" (a turn's).
         KindRole = Qt::UserRole + 1,
         TextRole,
         TitleRole,
@@ -60,6 +60,7 @@ public:
     void apply(const QJsonObject &update);
     void addUser(const QString &text);
     void addNotice(const QString &text);
+    void addStats(const QString &text);
     // A session/request_permission: its JSON-RPC id, the tool call it is for, its options.
     void addPermission(const QVariant &requestId, const QJsonObject &toolCall, const QJsonArray &options);
     // The permission of `row` answered with the option named `name`; its request's id.
