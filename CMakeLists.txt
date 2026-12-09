@@ -35,14 +35,20 @@ kode_add_plugin(kodeplugin_agents
     MANIFEST kode-plugin.json
     QML_FILES
         # qml
+        qml/AgentIcon.qml
         qml/AgentPage.qml
+        qml/Conversation.qml
         qml/SettingsPage.qml
     SOURCES
         # src
         src/AgentRegistry.h
         src/AgentRegistry.cpp
+        src/AgentConnection.h
+        src/AgentConnection.cpp
         src/Chat.h
         src/Chat.cpp
+        src/ChatTabs.h
+        src/ChatTabs.cpp
         src/Chats.h
         src/Chats.cpp
         src/ConfiguredAgents.h

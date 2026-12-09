@@ -11,8 +11,9 @@ Plugins > Agents — each from the registry's template (with its icon) or
 `<Custom>`: name, executable, arguments, environment changes. Only the
 `npx`/`uvx` distributions are filled in; a binary's is listed as such.
 
-Stage A2 (under way): the Agent page in the right panel — a conversation
-with one of them in the window's folder: messages (Markdown through the
+Stage A2 (under way): the Agent page in the right panel — the folder's
+sessions as tabs, with any of them (the agents listed with their icons, a
+click opens one; several sessions of an agent share its process): messages (Markdown through the
 Markdown plugin), thoughts, tool calls, the plan, permission requests as
 buttons, Stop, past sessions; the session's settings the agent offers
 (model, mode, thought level: its config options), its `/` commands
@@ -65,10 +66,13 @@ publishes the zip and its SHA-256 on a GitHub Release.
 - `src/SessionOptions`: config options, modes, commands, usage and a
   turn's line from the ACP's JSON (pure).
 - `src/Transcript`: a session's conversation from its `session/update`s
-  (pure); `src/Chat`: a folder's agent process and the ACP over its stdio,
-  the sessions kept; `src/Chats`: the QML singleton, a `Chat` per folder.
+  (pure); `src/AgentConnection`: an agent's process for a folder and the
+  ACP over its stdio, shared by its sessions; `src/Chat`: one session;
+  `src/ChatTabs`: a folder's tabs, owning both; `src/Chats`: the QML
+  singleton, the tabs per folder.
 - `qml/SettingsPage.qml`: the registry and Add, the list, the form, the
-  consent; `qml/AgentPage.qml`: the conversation.
+  consent; `qml/AgentPage.qml`: the tabs and the agents to pick;
+  `qml/Conversation.qml`: a tab's conversation; `qml/AgentIcon.qml`.
 - `tests/`: `tst_registry` (the parsing), `tst_agentconfig`,
   `tst_transcript`, `tst_sessionoptions`, `tst_chat` (against `acp-standin`, a stand-in agent).
 - `tools/fetch-sdk.sh`: Kode's SDK from its releases.

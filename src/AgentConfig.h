@@ -23,6 +23,8 @@ struct AgentConfig {
     QString executable;
     QString arguments;
     QStringList environment;
+
+    bool operator==(const AgentConfig &) const = default;
 };
 
 [[nodiscard]] QVariantMap toVariant(const AgentConfig &config);

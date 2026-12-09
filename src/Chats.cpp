@@ -9,15 +9,15 @@ Chats::Chats(QObject *parent) : QObject{parent} {}
 
 Chats::~Chats() = default;
 
-Chat *Chats::at(const QUrl &folder)
+ChatTabs *Chats::at(const QUrl &folder)
 {
-    std::unique_ptr<Chat> &chat{m_chats[folder.toString()]};
-    if (chat == nullptr) {
-        chat = std::make_unique<Chat>(folder);
+    std::unique_ptr<ChatTabs> &tabs{m_tabs[folder.toString()]};
+    if (tabs == nullptr) {
+        tabs = std::make_unique<ChatTabs>(folder);
         // Ours: QML would collect what an invokable returns.
-        QJSEngine::setObjectOwnership(chat.get(), QJSEngine::CppOwnership);
+        QJSEngine::setObjectOwnership(tabs.get(), QJSEngine::CppOwnership);
     }
-    return chat.get();
+    return tabs.get();
 }
 
 } // namespace kode::plugins::agents

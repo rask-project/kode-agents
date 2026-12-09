@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Chat.h"
+#include "ChatTabs.h"
 
 #include <QObject>
 #include <QUrl>
@@ -12,9 +12,9 @@
 namespace kode::plugins::agents
 {
 
-// Each folder's conversation (docs/AGENTS.md, stage A2), made when its page
-// first asks: the Agent page is made while it shows, the conversation and
-// its agent outlive it.
+// Each folder's sessions (docs/AGENTS.md, stage A2), made when its page
+// first asks: the Agent page is made while it shows, the sessions and their
+// agents outlive it.
 class Chats : public QObject
 {
     Q_OBJECT
@@ -28,10 +28,10 @@ public:
     Chats(Chats &&) = delete;
     Chats &operator=(Chats &&) = delete;
 
-    [[nodiscard]] Q_INVOKABLE kode::plugins::agents::Chat *at(const QUrl &folder);
+    [[nodiscard]] Q_INVOKABLE kode::plugins::agents::ChatTabs *at(const QUrl &folder);
 
 private:
-    std::map<QString, std::unique_ptr<Chat>> m_chats;
+    std::map<QString, std::unique_ptr<ChatTabs>> m_tabs;
 };
 
 } // namespace kode::plugins::agents

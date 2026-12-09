@@ -1,5 +1,6 @@
 #include "AgentConfig.h"
 #include "Chat.h"
+#include "ChatTabs.h"
 #include "SessionOptions.h"
 
 #include <Kode/Sdk/Host.h>
@@ -168,11 +169,13 @@ private slots:
 
     void talksWithAnAgent()
     {
-        Chat chat{QUrl::fromLocalFile(m_folder.path())};
-        chat.start(0);
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.open(0);
+        QCOMPARE(tabs.current(), 0);
+        Chat &chat{*tabs.currentChat()};
+        QCOMPARE(chat.state(), QString("starting"));
         QTRY_COMPARE(chat.state(), QString("ready"));
         QCOMPARE(chat.agentName(), QString("Stand-in"));
-        QVERIFY(chat.canLoad());
         // The modes as an option (the agent has no mode among its options); the boolean one left out.
         QCOMPARE(chat.options().size(), 2);
         QCOMPARE(chat.options().at(0).toMap().value("id").toString(), QString(modesOption));
@@ -196,8 +199,9 @@ private slots:
         QVERIFY(transcript.items().at(rowOf(transcript, "stats")).text.contains("~3 tokens"));
         QCOMPARE(chat.usage(), QString("45k of 200k · $0.42"));
         // Remembered for the folder, titled by the agent.
-        QCOMPARE(chat.sessions().size(), 1);
-        QCOMPARE(chat.sessions().constFirst().toMap().value("title").toString(), QString("Greeting"));
+        QCOMPARE(tabs.sessions().size(), 1);
+        QCOMPARE(tabs.sessions().constFirst().toMap().value("title").toString(), QString("Greeting"));
+        QCOMPARE(chat.title(), QString("Greeting"));
 
         chat.send("permission");
         QTRY_VERIFY(rowOf(transcript, "permission") >= 0);
@@ -213,28 +217,51 @@ private slots:
         QCOMPARE(transcript.items().at(transcript.items().size() - 2).text, QString("Stopped."));
         QCOMPARE(transcript.items().constLast().kind, QString("stats"));
 
-        chat.stop();
-        QCOMPARE(chat.state(), QString("stopped"));
+        tabs.close(0);
+        QCOMPARE(tabs.current(), -1);
+        QCOMPARE(tabs.rowCount({}), 0);
     }
 
     void loadsAPastSession()
     {
-        Chat chat{QUrl::fromLocalFile(m_folder.path())};
-        QCOMPARE(chat.sessions().size(), 1);
-        chat.load("s1");
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        QCOMPARE(tabs.sessions().size(), 1);
+        tabs.load("s1");
+        Chat &chat{*tabs.currentChat()};
         QTRY_COMPARE(chat.state(), QString("ready"));
         const Transcript &transcript{*chat.transcript()};
         QCOMPARE(transcript.rowCount({}), 2);
         QCOMPARE(transcript.items().at(0).text, QString("earlier"));
         QCOMPARE(transcript.items().at(1).text, QString("an answer"));
+        // Open already: its tab shown.
+        tabs.open(0);
+        QCOMPARE(tabs.current(), 1);
+        tabs.load("s1");
+        QCOMPARE(tabs.current(), 0);
+    }
+
+    void sharesAnAgentsProcess()
+    {
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.open(0);
+        tabs.open(0);
+        QCOMPARE(tabs.rowCount({}), 2);
+        const Chat &first{*tabs.data(tabs.index(0), ChatTabs::ChatRole).value<Chat *>()};
+        const Chat &second{*tabs.currentChat()};
+        QCOMPARE(first.connection(), second.connection());
+        QTRY_COMPARE(second.state(), QString("ready"));
+        QTRY_COMPARE(first.state(), QString("ready"));
+        tabs.close(1);
+        QCOMPARE(tabs.current(), 0);
+        QCOMPARE(tabs.currentChat()->state(), QString("ready"));
     }
 
     void saysWhyAnAgentDidNotStart()
     {
-        Chat chat{QUrl::fromLocalFile(m_folder.path())};
-        chat.start(1);
-        QTRY_COMPARE(chat.state(), QString("failed"));
-        QVERIFY(!chat.error().isEmpty());
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.open(1);
+        QTRY_COMPARE(tabs.currentChat()->state(), QString("failed"));
+        QVERIFY(!tabs.currentChat()->error().isEmpty());
     }
 
 private:
