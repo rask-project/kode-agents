@@ -16,6 +16,8 @@ find_package(KodeSdk 1.3 REQUIRED)
 # What the tests reach without Kode: the registry's JSON.
 add_library(agents_core STATIC
     # src
+    src/AgentConfig.h
+    src/AgentConfig.cpp
     src/Registry.h
     src/Registry.cpp
 )
@@ -34,6 +36,8 @@ kode_add_plugin(kodeplugin_agents
         # src
         src/AgentRegistry.h
         src/AgentRegistry.cpp
+        src/ConfiguredAgents.h
+        src/ConfiguredAgents.cpp
 )
 # QtSvg: renders the registry's SVG icons into the PNGs the listing shows
 # (Kode embeds the library; Quick's Image reads PNG without a plugin).

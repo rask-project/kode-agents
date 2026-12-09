@@ -31,7 +31,7 @@ class AgentRegistry : public QAbstractListModel
     Q_PROPERTY(qint32 agents READ agents NOTIFY agentsChanged)
     Q_PROPERTY(qint32 iconRevision READ iconRevision NOTIFY iconsChanged)
 public:
-    enum Role : int {
+    enum Role : quint16 {
         CustomRole = Qt::UserRole + 1,
         TitleRole,
         DescriptionRole,
@@ -47,9 +47,9 @@ public:
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
     [[nodiscard]] QString consent() const;
-    [[nodiscard]] bool isFetching() const noexcept { return m_fetching != 0; }
+    [[nodiscard]] bool isFetching() const noexcept { return m_fetching; }
     [[nodiscard]] QString error() const { return m_error; }
-    [[nodiscard]] qint32 agents() const noexcept { return m_rows.size() > 0 ? m_rows.size() - 1 : 0; }
+    [[nodiscard]] qint32 agents() const noexcept { return static_cast<qint32>(m_agents.size()); }
     [[nodiscard]] qint32 iconRevision() const noexcept { return m_iconRevision; }
 
     // Load: the cached registry when there is one, else a fetch — once the
@@ -65,6 +65,11 @@ public:
     [[nodiscard]] Q_INVOKABLE QString iconPath(const QString &url, const QColor &color) const;
     // Fetch the icon when not cached yet.
     Q_INVOKABLE void requestIcon(const QString &url, const QColor &color);
+    // The registry's entry `id` as ConfiguredAgents.applyTemplate() takes it
+    // (id, name, iconUrl, program, arguments, repository); empty when unknown.
+    [[nodiscard]] Q_INVOKABLE QVariantMap templateOf(const QString &id) const;
+    // The row listing `id`: <Custom>'s (0) for an empty or unknown one.
+    [[nodiscard]] Q_INVOKABLE qint32 rowOf(const QString &id) const;
 
 signals:
     void consentChanged();
@@ -94,6 +99,7 @@ private:
     void renderIcon(const QString &svgPath);
 
     QSet<QString> m_fetchingIcons;
+    QList<Agent> m_agents;
     QList<Row> m_rows;
     QString m_error;
     QString m_cacheDir;

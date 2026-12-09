@@ -24,7 +24,8 @@ void applyPackage(const QJsonObject &distribution, const QString &program, Agent
     }
     agent.program = program;
     agent.arguments = {package};
-    for (const QJsonValue &value : entry.value(u"args"_s).toArray()) {
+    const QJsonArray args(entry.value(u"args"_s).toArray());
+    for (const auto &value : args) {
         const QString argument{value.toString()};
         if (!argument.isEmpty()) {
             agent.arguments.append(argument);
@@ -61,7 +62,8 @@ bool parseRegistry(QByteArrayView json, QList<Agent> &agents)
         return false;
     }
     agents.clear();
-    for (const QJsonValue &value : document.object().value(u"agents"_s).toArray()) {
+    const QJsonArray list(document.object().value(u"agents"_s).toArray());
+    for (const auto &value : list) {
         if (const auto agent = readAgent(value.toObject())) {
             agents.append(*agent);
         }

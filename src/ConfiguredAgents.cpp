@@ -1,0 +1,197 @@
+#include "ConfiguredAgents.h"
+
+#include <QSettings>
+
+using namespace Qt::StringLiterals;
+
+namespace kode::plugins::agents
+{
+namespace
+{
+
+// The plugin's setting (Kode's plugins/<id>/settings, as Plugin.setSetting's).
+constexpr auto kAgentsKey = "plugins/agents/settings/agents";
+
+} // namespace
+
+ConfiguredAgents::ConfiguredAgents(QObject *parent)
+    : QAbstractListModel{parent}
+    , m_agents{agentsFromJson(QSettings{}.value(kAgentsKey).toString())}
+{}
+
+int ConfiguredAgents::rowCount(const QModelIndex &parent) const
+{
+    return parent.isValid() ? 0 : static_cast<int>(m_agents.size());
+}
+
+QVariant ConfiguredAgents::data(const QModelIndex &index, int role) const
+{
+    if (!index.isValid() || index.row() >= m_agents.size()) {
+        return {};
+    }
+    const AgentConfig &agent{m_agents.at(index.row())};
+    switch (role) {
+    case NameRole:
+        return agent.name;
+    case IconUrlRole:
+        return agent.iconUrl;
+    case ExecutableRole:
+        return agent.executable;
+    default:
+        return {};
+    }
+}
+
+QHash<int, QByteArray> ConfiguredAgents::roleNames() const
+{
+    static const QHash<int, QByteArray> names{
+        {NameRole, "name"},
+        {IconUrlRole, "iconUrl"},
+        {ExecutableRole, "executable"},
+    };
+    return names;
+}
+
+bool ConfiguredAgents::isSavable() const
+{
+    return !m_draft.name.trimmed().isEmpty() && !m_draft.executable.trimmed().isEmpty();
+}
+
+void ConfiguredAgents::setName(const QString &name)
+{
+    if (m_draft.name != name) {
+        m_draft.name = name;
+        emit draftChanged();
+    }
+}
+
+void ConfiguredAgents::setExecutable(const QString &executable)
+{
+    if (m_draft.executable != executable) {
+        m_draft.executable = executable;
+        emit draftChanged();
+    }
+}
+
+void ConfiguredAgents::setArguments(const QString &arguments)
+{
+    if (m_draft.arguments != arguments) {
+        m_draft.arguments = arguments;
+        emit draftChanged();
+    }
+}
+
+void ConfiguredAgents::add()
+{
+    startEditing(-1, AgentConfig{});
+}
+
+void ConfiguredAgents::edit(qint32 row)
+{
+    if (row >= 0 && row < m_agents.size()) {
+        startEditing(row, m_agents.at(row));
+    }
+}
+
+void ConfiguredAgents::applyTemplate(const QVariantMap &entry)
+{
+    if (entry.isEmpty()) {
+        m_draft.templateId.clear();
+        m_draft.iconUrl.clear();
+    } else {
+        AgentConfig filled{fromTemplate(Agent{
+            .id = entry.value(u"id"_s).toString(),
+            .name = entry.value(u"name"_s).toString(),
+            .version = {},
+            .description = {},
+            .repository = {},
+            .iconUrl = entry.value(u"iconUrl"_s).toString(),
+            .program = entry.value(u"program"_s).toString(),
+            .arguments = entry.value(u"arguments"_s).toStringList(),
+        })};
+        filled.environment = std::move(m_draft.environment);
+        m_draft = std::move(filled);
+    }
+    emit draftChanged();
+}
+
+void ConfiguredAgents::setExecutableFile(const QUrl &file)
+{
+    setExecutable(file.toLocalFile());
+}
+
+void ConfiguredAgents::setEnvironmentText(const QString &lines)
+{
+    QStringList environment;
+    for (const QString &line : lines.split(u'\n')) {
+        if (const QString trimmed{line.trimmed()}; !trimmed.isEmpty()) {
+            environment.append(trimmed);
+        }
+    }
+    if (m_draft.environment != environment) {
+        m_draft.environment = std::move(environment);
+        emit draftChanged();
+    }
+}
+
+void ConfiguredAgents::save()
+{
+    if (!m_editing || !isSavable()) {
+        return;
+    }
+    m_draft.name = m_draft.name.trimmed();
+    m_draft.executable = m_draft.executable.trimmed();
+    if (m_editedRow >= 0 && m_editedRow < m_agents.size()) {
+        m_agents[m_editedRow] = m_draft;
+        const QModelIndex at{index(m_editedRow)};
+        emit dataChanged(at, at);
+    } else {
+        const auto row{static_cast<qint32>(m_agents.size())};
+        beginInsertRows({}, row, row);
+        m_agents.append(m_draft);
+        endInsertRows();
+    }
+    store();
+    stopEditing();
+}
+
+void ConfiguredAgents::cancel()
+{
+    stopEditing();
+}
+
+void ConfiguredAgents::removeEdited()
+{
+    if (m_editedRow >= 0 && m_editedRow < m_agents.size()) {
+        beginRemoveRows({}, m_editedRow, m_editedRow);
+        m_agents.removeAt(m_editedRow);
+        endRemoveRows();
+        store();
+    }
+    stopEditing();
+}
+
+void ConfiguredAgents::startEditing(qint32 row, AgentConfig draft)
+{
+    m_draft = std::move(draft);
+    m_editedRow = row;
+    m_editing = true;
+    emit editingChanged();
+    emit draftChanged();
+}
+
+void ConfiguredAgents::stopEditing()
+{
+    m_draft = {};
+    m_editedRow = -1;
+    m_editing = false;
+    emit editingChanged();
+    emit draftChanged();
+}
+
+void ConfiguredAgents::store() const
+{
+    QSettings{}.setValue(kAgentsKey, agentsToJson(m_agents));
+}
+
+} // namespace kode::plugins::agents

@@ -1,28 +1,76 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 
 import Rask.Controls
 import Rask.Dialogs
 import Rask.Platform
 
-import Kode.Sdk
 import KodePlugins.Agents
 
-// Settings > Plugins > Agents: the ACP's agent registry (docs/AGENTS.md,
-// stage A0) — downloaded after the consent (asked once, remembered), listed
-// with their icons; <Custom> first, an agent only a binary can start
-// marked. Refresh fetches again.
+// Settings > Plugins > Agents (docs/AGENTS.md, A0–A1): the ACP's registry
+// with Add beside it, the agents configured under them filling the page; Add
+// or a click on one opens its form below, sharing the height — template from
+// the registry (or <Custom>), name, executable, arguments, environment
+// changes — kept only when saved. The registry is downloaded after the
+// consent (asked once, remembered); Refresh fetches it again.
 ColumnLayout {
     id: page
 
-    spacing: 6
+    readonly property var entry: AgentRegistry.agents >= 0 ? AgentRegistry.templateOf(ConfiguredAgents.templateId) : ({})
+    readonly property real fieldWidth: Math.max(220, page.width * 0.55)
+    readonly property bool dark: Application.styleHints.colorScheme === Qt.ColorScheme.Dark
+
+    component AgentIcon: Item {
+        id: agentIcon
+
+        property string url
+        property string title
+
+        implicitWidth: 20
+        implicitHeight: 20
+
+        Component.onCompleted: AgentRegistry.requestIcon(agentIcon.url, SystemColors.label)
+        onUrlChanged: AgentRegistry.requestIcon(agentIcon.url, SystemColors.label)
+
+        Image {
+            id: iconImage
+
+            anchors.fill: parent
+            // iconRevision: read again when an icon arrives.
+            source: AgentRegistry.iconRevision >= 0 ? AgentRegistry.iconPath(agentIcon.url, SystemColors.label) : ""
+            sourceSize: Qt.size(40, 40)
+            fillMode: Image.PreserveAspectFit
+            visible: iconImage.status === Image.Ready
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: 5
+            color: Qt.alpha(SystemColors.label, 0.12)
+            visible: iconImage.status !== Image.Ready
+
+            Text {
+                anchors.centerIn: parent
+                text: agentIcon.title.charAt(0).toUpperCase()
+                color: SystemColors.secondaryLabel
+                font.pixelSize: 11
+            }
+        }
+    }
+
+    // Kode's settings page gives the height to a page that fills it.
+    Layout.fillHeight: true
+    spacing: 12
 
     Component.onCompleted: {
         AgentRegistry.load();
         if (AgentRegistry.consent === "")
             consent.open();
     }
+    Component.onDestruction: ConfiguredAgents.cancel()
 
     // The consent: nothing is downloaded before it (Qt Creator's, as its
     // picker's).
@@ -44,105 +92,297 @@ ColumnLayout {
         }
     }
 
-    FormGroup {
-        FormRow {
-            label: qsTr("Agent Registry")
-            detail: AgentRegistry.fetching ? qsTr("Downloading…") : AgentRegistry.error !== "" ? AgentRegistry.error : AgentRegistry.consent === "block" ? qsTr("Blocked — Refresh to be asked again.") : AgentRegistry.agents > 0 ? qsTr("%1 agents").arg(AgentRegistry.agents) : qsTr("Not loaded")
-            showSeparator: false
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 10
 
-            Button {
-                text: qsTr("Refresh")
-                enabled: !AgentRegistry.fetching
-                onClicked: {
-                    if (AgentRegistry.consent === "block") {
-                        AgentRegistry.setConsent("");
-                        consent.open();
-                    } else if (AgentRegistry.consent === "allow") {
-                        AgentRegistry.fetchOnce();
+        FormGroup {
+            FormRow {
+                label: qsTr("Agent Registry")
+                detail: AgentRegistry.fetching ? qsTr("Downloading…") : AgentRegistry.error !== "" ? AgentRegistry.error : AgentRegistry.consent === "block" ? qsTr("Blocked — Refresh to be asked again.") : AgentRegistry.agents > 0 ? qsTr("%1 agents from agentclientprotocol.com").arg(AgentRegistry.agents) : qsTr("Not loaded")
+                showSeparator: false
+
+                Button {
+                    text: qsTr("Refresh")
+                    enabled: !AgentRegistry.fetching
+                    onClicked: {
+                        if (AgentRegistry.consent === "allow") {
+                            AgentRegistry.fetchOnce();
+                        } else {
+                            AgentRegistry.setConsent("");
+                            consent.open();
+                        }
                     }
-                    // "": the consent is up.
                 }
             }
         }
+        Button {
+            Layout.preferredWidth: 96
+            text: qsTr("Add")
+            onClicked: ConfiguredAgents.add()
+        }
     }
 
-    ListView {
+    // The agents configured, as a FormGroup that fills the height left.
+    Rectangle {
         Layout.fillWidth: true
-        Layout.preferredHeight: 300
-        visible: count > 0
-        clip: true
-        spacing: 2
-        model: AgentRegistry
+        Layout.fillHeight: true
+        Layout.minimumHeight: 120
+        radius: 10
+        color: page.dark ? Qt.rgba(1, 1, 1, 0.05) : "#ffffff"
+        border.width: 1
+        border.color: page.dark ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(0, 0, 0, 0.1)
 
-        delegate: RowLayout {
-            id: row
-            width: ListView.view.width
-            spacing: 10
+        ListView {
+            id: agentList
 
-            required property string title
-            required property string description
-            required property string iconUrl
-            required property bool startable
+            anchors.fill: parent
+            anchors.margins: 1
+            clip: true
+            model: ConfiguredAgents
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: OverlayScrollBar {}
 
-            property string agentIcon: iconUrl
+            delegate: FormRow {
+                id: agentRow
 
-            Component.onCompleted: AgentRegistry.requestIcon(iconUrl, SystemColors.label)
-            onAgentIconChanged: AgentRegistry.requestIcon(agentIcon, SystemColors.label)
+                required property int index
+                required property string name
+                required property string iconUrl
+                required property string executable
 
-            Item {
-                Layout.preferredWidth: 20
-                Layout.preferredHeight: 20
+                implicitWidth: ListView.view.width
+                label: agentRow.name
+                detail: agentRow.executable
+                monospaceDetail: true
+                showSeparator: agentRow.index > 0
+                selectable: true
+                highlighted: ConfiguredAgents.editing && ConfiguredAgents.editedRow === agentRow.index
+                onClicked: ConfiguredAgents.edit(agentRow.index)
 
-                Image {
-                    id: icon
-
-                    anchors.fill: parent
-                    // iconRevision: read again when an icon arrives.
-                    source: AgentRegistry.iconRevision >= 0 ? AgentRegistry.iconPath(row.iconUrl, SystemColors.label) : ""
-                    sourceSize: Qt.size(56, 56)
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                    visible: status === Image.Ready
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 6
-                    color: Qt.alpha(SystemColors.label, 0.12)
-                    visible: icon.status !== Image.Ready
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: row.title.charAt(0)
-                        color: SystemColors.secondaryLabel
-                        font.pixelSize: 13
-                    }
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 1
-
-                Label {
-                    Layout.fillWidth: true
-                    text: row.title
-                    elide: Label.ElideRight
-                }
-                Label {
-                    Layout.fillWidth: true
-                    text: row.description
-                    elide: Label.ElideRight
-                    font.pixelSize: 11
-                    color: SystemColors.secondaryLabel
-                    visible: text !== ""
+                leading: AgentIcon {
+                    url: agentRow.iconUrl
+                    title: agentRow.name
                 }
             }
 
             Label {
-                visible: !row.startable
-                text: qsTr("binary")
-                font.pixelSize: 10
-                color: SystemColors.tertiaryLabel
+                anchors.centerIn: parent
+                visible: agentList.count === 0
+                text: qsTr("No agents yet: Add one, from the registry or your own.")
+                color: SystemColors.secondaryLabel
+            }
+        }
+    }
+
+    // The agent being added or edited: kept by Save, dropped by Cancel.
+    FormGroup {
+        visible: ConfiguredAgents.editing
+
+        FormRow {
+            label: qsTr("Template")
+            detail: page.entry.id !== undefined && page.entry.program === "" ? qsTr("Distributed as a binary: install it (%1), then choose its executable.").arg(page.entry.repository) : ""
+            showSeparator: false
+
+            ComboBox {
+                id: templateBox
+
+                Layout.preferredWidth: page.fieldWidth
+                model: AgentRegistry
+                textRole: "title"
+                valueRole: "id"
+                currentIndex: AgentRegistry.agents >= 0 ? AgentRegistry.rowOf(ConfiguredAgents.templateId) : 0
+                onActivated: index => ConfiguredAgents.applyTemplate(index === 0 ? {} : AgentRegistry.templateOf(templateBox.valueAt(index)))
+
+                delegate: ItemDelegate {
+                    id: templateItem
+
+                    required property int index
+                    required property string title
+                    required property string description
+                    required property string iconUrl
+                    required property bool custom
+                    required property bool startable
+
+                    width: ListView.view.width
+                    highlighted: templateBox.highlightedIndex === templateItem.index
+
+                    contentItem: RowLayout {
+                        spacing: 8
+
+                        AgentIcon {
+                            visible: !templateItem.custom
+                            url: templateItem.iconUrl
+                            title: templateItem.title
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: templateItem.title
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            visible: !templateItem.startable && !templateItem.custom
+                            text: qsTr("binary")
+                            font.pixelSize: 10
+                            color: SystemColors.tertiaryLabel
+                        }
+                    }
+
+                    HelpTag {
+                        text: templateItem.description
+                    }
+                }
+            }
+        }
+        FormRow {
+            label: qsTr("Name")
+
+            FilledTextField {
+                Layout.preferredWidth: page.fieldWidth
+                clearable: false
+                placeholderText: qsTr("Required")
+                text: ConfiguredAgents.name
+                onTextEdited: ConfiguredAgents.name = text
+            }
+        }
+        FormRow {
+            label: qsTr("Executable")
+
+            FilledTextField {
+                Layout.preferredWidth: page.fieldWidth - chooseButton.width - 8
+                clearable: false
+                placeholderText: qsTr("Required")
+                font.family: "Menlo"
+                text: ConfiguredAgents.executable
+                onTextChanged: {
+                    if (!activeFocus)
+                        cursorPosition = 0;
+                }
+                onTextEdited: ConfiguredAgents.executable = text
+            }
+            Button {
+                id: chooseButton
+
+                text: qsTr("Choose…")
+                onClicked: executableDialog.active = true
+            }
+        }
+        FormRow {
+            label: qsTr("Arguments")
+
+            FilledTextField {
+                Layout.preferredWidth: page.fieldWidth
+                clearable: false
+                font.family: "Menlo"
+                text: ConfiguredAgents.arguments
+                onTextChanged: {
+                    if (!activeFocus)
+                        cursorPosition = 0;
+                }
+                onTextEdited: ConfiguredAgents.arguments = text
+            }
+        }
+        FormRow {
+            label: qsTr("Environment changes")
+            detail: ConfiguredAgents.environment.length > 0 ? ConfiguredAgents.environment.join(", ") : qsTr("No changes to apply.")
+            monospaceDetail: ConfiguredAgents.environment.length > 0
+
+            Button {
+                text: qsTr("Change…")
+                onClicked: environmentSheet.active = true
+            }
+        }
+        FormRow {
+            leading: Button {
+                visible: ConfiguredAgents.editedRow >= 0
+                text: qsTr("Remove")
+                onClicked: ConfiguredAgents.removeEdited()
+            }
+
+            Button {
+                text: qsTr("Cancel")
+                onClicked: ConfiguredAgents.cancel()
+            }
+            Button {
+                text: qsTr("Save")
+                highlighted: true
+                enabled: ConfiguredAgents.savable
+                onClicked: ConfiguredAgents.save()
+            }
+        }
+    }
+
+    Loader {
+        id: executableDialog
+
+        active: false
+        sourceComponent: FileDialog {
+            title: qsTr("Choose the Agent's Executable")
+            onAccepted: {
+                ConfiguredAgents.setExecutableFile(selectedFile);
+                executableDialog.active = false;
+            }
+            onRejected: executableDialog.active = false
+            Component.onCompleted: open()
+        }
+    }
+
+    Loader {
+        id: environmentSheet
+
+        active: false
+        sourceComponent: Sheet {
+            id: sheet
+
+            maximumWidth: 520
+            onOpened: environmentText.forceActiveFocus()
+            onClosed: Qt.callLater(() => environmentSheet.active = false)
+            Component.onCompleted: open()
+
+            contentItem: ColumnLayout {
+                spacing: 12
+
+                Label {
+                    text: qsTr("Environment Changes")
+                    font.bold: true
+                    color: SystemColors.label
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("One NAME=value a line, added to the agent's environment when it starts.")
+                    wrapMode: Text.Wrap
+                    color: SystemColors.secondaryLabel
+                    font.pixelSize: 11
+                }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 160
+
+                    TextArea {
+                        id: environmentText
+
+                        font.family: "Menlo"
+                        placeholderText: "ANTHROPIC_MODEL=claude-opus-5-5"
+                        text: ConfiguredAgents.environment.join("\n")
+                    }
+                }
+                RowLayout {
+                    Layout.alignment: Qt.AlignRight
+                    spacing: 8
+
+                    Button {
+                        text: qsTr("Cancel")
+                        onClicked: sheet.close()
+                    }
+                    Button {
+                        text: qsTr("OK")
+                        highlighted: true
+                        onClicked: {
+                            ConfiguredAgents.setEnvironmentText(environmentText.text);
+                            sheet.close();
+                        }
+                    }
+                }
             }
         }
     }

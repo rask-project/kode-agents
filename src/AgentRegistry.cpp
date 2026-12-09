@@ -14,6 +14,8 @@
 #include <QSvgRenderer>
 #include <QThreadPool>
 
+#include <algorithm>
+
 using namespace Qt::StringLiterals;
 
 namespace kode::plugins::agents
@@ -36,6 +38,13 @@ QString pngOf(const QString &svgPath)
     QString path{svgPath};
     path.chop(4);
     return path + u".png"_s;
+}
+
+// The color as Qt's SVG parser takes it: it knows rgb(), not the #aarrggbb
+// a themed color string carries.
+QString svgColor(const QColor &color)
+{
+    return QStringLiteral("rgb(%1, %2, %3)").arg(color.red()).arg(color.green()).arg(color.blue());
 }
 
 } // namespace
@@ -69,8 +78,9 @@ QVariant AgentRegistry::data(const QModelIndex &index, int role) const
         return row.iconUrl;
     case StartableRole:
         return row.startable;
+    default:
+        return {};
     }
-    return {};
 }
 
 QHash<int, QByteArray> AgentRegistry::roleNames() const
@@ -185,11 +195,37 @@ bool AgentRegistry::applyAgents(const QList<Agent> &agents)
         );
     }
     beginResetModel();
+    m_agents = agents;
     m_rows = std::move(rows);
     endResetModel();
     m_loaded = true;
     emit agentsChanged();
     return true;
+}
+
+QVariantMap AgentRegistry::templateOf(const QString &id) const
+{
+    const auto agent{std::ranges::find(m_agents, id, &Agent::id)};
+    if (id.isEmpty() || agent == m_agents.end()) {
+        return {};
+    }
+    return {
+        {u"id"_s, agent->id},
+        {u"name"_s, agent->name},
+        {u"iconUrl"_s, agent->iconUrl},
+        {u"program"_s, agent->program},
+        {u"arguments"_s, agent->arguments},
+        {u"repository"_s, agent->repository},
+    };
+}
+
+qint32 AgentRegistry::rowOf(const QString &id) const
+{
+    if (id.isEmpty()) {
+        return 0;
+    }
+    const auto row{std::ranges::find(m_rows, id, &Row::id)};
+    return row == m_rows.end() ? 0 : static_cast<qint32>(row - m_rows.begin());
 }
 
 void AgentRegistry::fail(const QString &error)
@@ -201,13 +237,6 @@ void AgentRegistry::fail(const QString &error)
 QString AgentRegistry::cacheFile() const
 {
     return m_cacheDir + u"/registry.json"_s;
-}
-
-// The color as Qt's SVG parser takes it: it knows rgb(), not the #aarrggbb
-// a themed color string carries.
-QString svgColor(const QColor &color)
-{
-    return QStringLiteral("rgb(%1, %2, %3)").arg(color.red()).arg(color.green()).arg(color.blue());
 }
 
 QString AgentRegistry::svgFile(const QString &url, const QColor &color) const
@@ -269,15 +298,14 @@ void AgentRegistry::requestIcon(const QString &url, const QColor &color)
         renderIcon(svgPath);
         return;
     }
-    const QString key{svgPath};
-    if (m_fetchingIcons.contains(key)) {
+    if (m_fetchingIcons.contains(svgPath)) {
         return;
     }
-    m_fetchingIcons.insert(key);
+    m_fetchingIcons.insert(svgPath);
     auto *reply = sdk::Http::send(sdk::HttpRequest{.url = QUrl{url}, .timeout = kTimeout}).release();
     reply->setParent(this);
-    connect(reply, &sdk::HttpReply::finished, this, [this, reply, key, svgPath, color]() {
-        m_fetchingIcons.remove(key);
+    connect(reply, &sdk::HttpReply::finished, this, [this, reply, svgPath, color]() {
+        m_fetchingIcons.remove(svgPath);
         if (reply->error().isEmpty() && reply->status() == 200) {
             QByteArray svg{reply->readAll()};
             svg.replace("currentColor", svgColor(color).toUtf8());
