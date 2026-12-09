@@ -57,6 +57,8 @@ public:
     // The past session `id`, with the agent that had it; its tab if it is open.
     Q_INVOKABLE void load(const QString &id);
     Q_INVOKABLE void close(qint32 index);
+    // The past session `id` taken off the list; a tab still open on it keeps it.
+    Q_INVOKABLE void forget(const QString &id);
 
 signals:
     void currentChanged();

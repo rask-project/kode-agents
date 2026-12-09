@@ -165,5 +165,7 @@ private:
 
 // The folder's past sessions, newest first: each {id, agent, title, updated}.
 [[nodiscard]] QVariantList pastSessions(const QUrl &folder);
+// The past session `id` taken off the folder's list (the agent keeps its own).
+void forgetSession(const QUrl &folder, const QString &id);
 
 } // namespace kode::plugins::agents

@@ -127,6 +127,12 @@ void ChatTabs::close(qint32 index)
     dropUnused();
 }
 
+void ChatTabs::forget(const QString &id)
+{
+    forgetSession(m_folder, id);
+    emit sessionsChanged();
+}
+
 void ChatTabs::add(const AgentConfig &agent, const QString &loadId)
 {
     AgentConnection &connection{connectionFor(agent)};

@@ -255,6 +255,12 @@ private slots:
         QCOMPARE(tabs.current(), 1);
         tabs.load("s1");
         QCOMPARE(tabs.current(), 0);
+        // Off the list; its tab stays.
+        QSignalSpy changed{&tabs, &ChatTabs::sessionsChanged};
+        tabs.forget("s1");
+        QCOMPARE(changed.size(), 1);
+        QVERIFY(tabs.sessions().isEmpty());
+        QCOMPARE(tabs.rowCount({}), 2);
     }
 
     void sharesAnAgentsProcess()

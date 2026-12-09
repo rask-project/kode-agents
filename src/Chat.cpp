@@ -68,6 +68,25 @@ QVariantList pastSessions(const QUrl &folder)
     return allSessions().value(folder.toString()).toArray().toVariantList();
 }
 
+void forgetSession(const QUrl &folder, const QString &id)
+{
+    QJsonObject all{allSessions()};
+    QJsonArray list(all.value(folder.toString()).toArray());
+    const auto found{std::ranges::find_if(list, [&id](const auto &value) {
+        return value.toObject().value(u"id"_s).toString() == id;
+    })};
+    if (found == list.end()) {
+        return;
+    }
+    list.erase(found);
+    if (list.isEmpty()) {
+        all.remove(folder.toString());
+    } else {
+        all.insert(folder.toString(), list);
+    }
+    QSettings{}.setValue(kSessionsKey, QString::fromUtf8(QJsonDocument{all}.toJson(QJsonDocument::Compact)));
+}
+
 Chat::Chat(AgentConnection &connection, QUrl folder, QString loadId, QObject *parent)
     : QObject{parent}
     , m_connection{&connection}

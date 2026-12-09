@@ -252,7 +252,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: contentHeight
                     interactive: false
-                    model: page.tabs.sessions.slice(0, 5)
+                    model: page.tabs.sessions
 
                     delegate: T.AbstractButton {
                         id: recentRow
@@ -279,10 +279,39 @@ Item {
                                 font.pixelSize: 12
                             }
                             Label {
-                                Layout.rightMargin: 8
+                                Layout.rightMargin: recentRow.hovered ? 0 : 8
                                 text: recentRow.modelData.agent
                                 font.pixelSize: 10
                                 color: SystemColors.tertiaryLabel
+                            }
+                            // On hover: off the list, without asking (the agent keeps the session).
+                            T.AbstractButton {
+                                id: forgetButton
+
+                                Layout.rightMargin: 4
+                                implicitWidth: 18
+                                implicitHeight: 18
+                                visible: recentRow.hovered
+                                hoverEnabled: true
+                                onClicked: page.tabs.forget(recentRow.modelData.id)
+
+                                background: Rectangle {
+                                    radius: 4
+                                    color: forgetButton.hovered ? Qt.alpha(SystemColors.label, 0.12) : "transparent"
+                                }
+                                contentItem: Item {
+                                    IconImage {
+                                        anchors.centerIn: parent
+                                        name: "xmark"
+                                        sourceSize.width: 8
+                                        sourceSize.height: 8
+                                        color: SystemColors.secondaryLabel
+                                    }
+                                }
+
+                                HelpTag {
+                                    text: qsTr("Remove from the List")
+                                }
                             }
                         }
                     }
