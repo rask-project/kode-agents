@@ -60,11 +60,16 @@ private slots:
             meter.add(at, 4);
         }
         QCOMPARE(meter.characters(), 202 * 4);
-        QCOMPARE(qRound(meter.rate(estimatedTokens(meter.characters()))), 100);
+        QCOMPARE(qRound(meter.rate()), 100);
         // One piece: nothing timed.
         WritingMeter one;
         one.add(0, 400);
-        QCOMPARE(one.rate(100), 0.0);
+        QCOMPARE(one.rate(), 0.0);
+        // Big pieces close together: too little timed to tell.
+        WritingMeter chunks;
+        chunks.add(0, 2000);
+        chunks.add(50, 2000);
+        QCOMPARE(chunks.rate(), 0.0);
         QCOMPARE(contextUsage(0, 0, 3, "credits"), QString("3.00 credits"));
     }
 };

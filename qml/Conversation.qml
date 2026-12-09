@@ -165,6 +165,7 @@ Item {
                 required property string toolKind
                 required property string detail
                 required property var entries
+                required property bool reviewable
 
                 property bool open: false
 
@@ -280,6 +281,29 @@ Item {
                                 elide: Text.ElideRight
                                 font.pixelSize: 12
                             }
+                            // The change in Kode's diff view.
+                            T.AbstractButton {
+                                id: toolReview
+
+                                visible: row.reviewable
+                                implicitWidth: toolReviewText.implicitWidth + 10
+                                implicitHeight: 18
+                                hoverEnabled: true
+                                onClicked: conversation.chat.reviewChange(row.index)
+
+                                background: Rectangle {
+                                    radius: 4
+                                    color: Qt.alpha(SystemColors.label, toolReview.hovered ? 0.14 : 0.07)
+                                }
+                                contentItem: Label {
+                                    id: toolReviewText
+
+                                    text: qsTr("Review")
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    font.pixelSize: 10
+                                }
+                            }
                             IconImage {
                                 name: conversation.statusSymbol(row.status)
                                 sourceSize.width: 12
@@ -368,16 +392,38 @@ Item {
                             width: parent.width - 16
                             spacing: 6
 
-                            Label {
+                            RowLayout {
                                 Layout.fillWidth: true
-                                text: qsTr("Allow: %1?").arg(row.title)
-                                wrapMode: Text.Wrap
-                                font.pixelSize: 12
+                                spacing: 6
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Allow: %1?").arg(row.title)
+                                    wrapMode: Text.Wrap
+                                    font.pixelSize: 12
+                                }
+                                Label {
+                                    visible: row.detail !== ""
+                                    text: row.detail
+                                    font.family: "Menlo"
+                                    font.pixelSize: 10
+                                    color: SystemColors.secondaryLabel
+                                }
                             }
                             Flow {
                                 Layout.fillWidth: true
                                 visible: row.status === "pending"
                                 spacing: 6
+
+                                Button {
+                                    visible: row.reviewable
+                                    text: qsTr("Review")
+                                    onClicked: conversation.chat.reviewChange(row.index)
+
+                                    HelpTag {
+                                        text: qsTr("Show the change in Kode's diff view before allowing it")
+                                    }
+                                }
 
                                 Repeater {
                                     model: row.entries

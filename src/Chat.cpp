@@ -526,7 +526,7 @@ void Chat::turnEnded(const QJsonObject &result)
         told ? usage.value(u"outputTokens"_s).toInteger() + usage.value(u"thoughtTokens"_s).toInteger()
              : estimatedTokens(m_writing.characters())
     };
-    m_transcript.addStats(turnStats(m_turn.elapsed(), tokens, !told, m_writing.rate(tokens)));
+    m_transcript.addStats(turnStats(m_turn.elapsed(), tokens, !told, m_writing.rate()));
 }
 
 void Chat::sessionUpdate(const QJsonObject &update)
@@ -617,6 +617,34 @@ void Chat::reviewEdit(qint32 row) const
         return;
     }
     workspace->compare(found->url, found->before, found->after, {tr("Now"), agentName()});
+}
+
+void Chat::reviewChange(qint32 row)
+{
+    std::optional<Transcript::Change> change{m_transcript.changeAt(row)};
+    if (!change) {
+        return;
+    }
+    const QUrl url{fileUrl(m_folder, change->path)};
+    const QStringList titles{tr("Before"), agentName()};
+    const auto show{[url, titles](const Transcript::Change &told, const QString &file) {
+        sdk::Workspace *const workspace{sdk::Workspace::shared()};
+        if (workspace == nullptr) {
+            return;
+        }
+        if (const std::optional<QString> after{applied(file, told.before, told.after)}) {
+            workspace->compare(url, file, *after, titles);
+        } else {
+            workspace->compare(url, told.before, told.after, titles);
+        }
+    }};
+    if (const sdk::DocumentRef *const document{openDocument(url)}; document != nullptr) {
+        show(*change, document->text());
+        return;
+    }
+    sdk::Files::read(url, this, [show, told = *std::move(change)](std::expected<QByteArray, QString> bytes) {
+        show(told, bytes ? QString::fromUtf8(*bytes) : QString{});
+    });
 }
 
 void Chat::acceptEdit(qint32 row)

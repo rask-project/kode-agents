@@ -1,5 +1,7 @@
 #include "Transcript.h"
 
+#include "ClientFiles.h"
+
 #include <QJsonArray>
 
 #include <algorithm>
@@ -27,6 +29,22 @@ QString toolContent(const QJsonArray &content)
     }
     parts.removeAll(QString{});
     return parts.join(u'\n');
+}
+
+Transcript::Change changeOf(const QJsonArray &content)
+{
+    const auto found{std::ranges::find_if(content, [](const auto &value) {
+        return value.toObject().value(u"type"_s).toString() == u"diff"_s;
+    })};
+    if (found == content.end()) {
+        return {};
+    }
+    const QJsonObject diff{(*found).toObject()};
+    return {
+        .path = diff.value(u"path"_s).toString(),
+        .before = diff.value(u"oldText"_s).toString(),
+        .after = diff.value(u"newText"_s).toString(),
+    };
 }
 
 QString terminalOf(const QJsonArray &content)
@@ -110,6 +128,8 @@ QVariant Transcript::data(const QModelIndex &index, int role) const
         return item.detail;
     case EntriesRole:
         return item.entries;
+    case ReviewableRole:
+        return !item.change.path.isEmpty();
     default:
         return {};
     }
@@ -125,6 +145,7 @@ QHash<int, QByteArray> Transcript::roleNames() const
         {ToolKindRole, "toolKind"},
         {DetailRole, "detail"},
         {EntriesRole, "entries"},
+        {ReviewableRole, "reviewable"},
     };
     return names;
 }
@@ -187,7 +208,28 @@ void Transcript::addPermission(const QVariant &requestId, const QJsonObject &too
     permission.title = toolCall.value(u"title"_s).toString();
     permission.status = u"pending"_s;
     permission.entries = std::move(entries);
+    permission.change = changeOf(toolCall.value(u"content"_s).toArray());
+    if (permission.change.path.isEmpty()) {
+        // Its tool call told it already.
+        const auto tool{std::ranges::find_if(m_items, [&permission](const Item &item) {
+            return item.kind == u"tool"_s && item.id == permission.id;
+        })};
+        if (tool != m_items.end()) {
+            permission.change = tool->change;
+        }
+    }
+    if (!permission.change.path.isEmpty()) {
+        permission.detail = quickSummary(permission.change.before, permission.change.after);
+    }
     append(std::move(permission));
+}
+
+std::optional<Transcript::Change> Transcript::changeAt(qint32 row) const
+{
+    if (row < 0 || row >= m_items.size() || m_items.at(row).change.path.isEmpty()) {
+        return std::nullopt;
+    }
+    return m_items.at(row).change;
 }
 
 QVariant Transcript::answerPermission(qint32 row, const QString &name)
@@ -321,6 +363,10 @@ void Transcript::updateTool(const QJsonObject &update, bool added)
         item.terminal = terminalOf(content);
         if (item.terminal.isEmpty()) {
             item.detail = toolContent(content);
+        }
+        if (Change change{changeOf(content)}; !change.path.isEmpty()) {
+            item.detail = change.path + u"  "_s + quickSummary(change.before, change.after);
+            item.change = std::move(change);
         }
     }
     if (item.detail.isEmpty() && update.value(u"locations"_s).isArray()) {

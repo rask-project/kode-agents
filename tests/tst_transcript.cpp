@@ -26,6 +26,21 @@ class TstTranscript : public QObject
     Q_OBJECT
 
 private slots:
+    void reviewsAToolsChange()
+    {
+        Transcript transcript;
+        const QJsonArray diff{QJsonObject{{"type", "diff"}, {"path", "/p/a.txt"}, {"oldText", "x"}, {"newText", "y\nz"}}
+        };
+        transcript.apply({{"sessionUpdate", "tool_call"}, {"toolCallId", "t1"}, {"title", "Edit"}, {"content", diff}});
+        QCOMPARE(transcript.items().at(0).detail, QString("/p/a.txt  +2 \u22121"));
+        QVERIFY(transcript.data(transcript.index(0), Transcript::ReviewableRole).toBool());
+        // Its permission takes the tool call's change.
+        transcript.addPermission(1, {{"toolCallId", "t1"}, {"title", "Edit"}}, {});
+        QCOMPARE(transcript.changeAt(1)->after, QString("y\nz"));
+        QCOMPARE(transcript.items().at(1).detail, QString("+2 \u22121"));
+        QVERIFY(!transcript.changeAt(5));
+    }
+
     void joinsTheChunksOfAMessage()
     {
         Transcript transcript;

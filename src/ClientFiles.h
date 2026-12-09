@@ -4,7 +4,9 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+
 #include <QVariantMap>
+#include <optional>
 
 namespace kode::plugins::agents
 {
@@ -49,5 +51,12 @@ struct HostCommand {
 };
 [[nodiscard]] HostCommand
 withEnvironment(const QString &program, const QStringList &arguments, const QVariantMap &environment);
+
+// Lines added and removed from `before` to `after` as "+N −M", the lines both
+// start and end with left out (an agent's edit: a snippet or a file).
+[[nodiscard]] QString quickSummary(const QString &before, const QString &after);
+// The file as an agent's edit leaves it: `oldText` replaced by `newText` once in
+// `file`; empty when `oldText` is not in it (made already, or another text).
+[[nodiscard]] std::optional<QString> applied(const QString &file, const QString &oldText, const QString &newText);
 
 } // namespace kode::plugins::agents

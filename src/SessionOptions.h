@@ -36,13 +36,15 @@ class WritingMeter
 {
 public:
     static constexpr qint64 burstGapMs{750};
+    // Less writing than this timed says nothing (an agent that sends its text in a few pieces).
+    static constexpr qint64 minimumMs{1000};
 
     void reset() noexcept { *this = {}; }
     void add(qint64 atMs, qint64 characters) noexcept;
     [[nodiscard]] qint64 characters() const noexcept { return m_characters; }
-    // Tokens a second within the bursts, given the turn's tokens (`tokens`, else estimated
-    // from the characters); 0: not measured.
-    [[nodiscard]] double rate(qint64 tokens) const noexcept;
+    // Tokens a second within the bursts, from their characters (the turn's tokens count
+    // tool calls' input too, which is not written as text); 0: not measured.
+    [[nodiscard]] double rate() const noexcept;
 
 private:
     qint64 m_lastMs{-1};
@@ -54,7 +56,7 @@ private:
 // ~4 characters a token, where the agent does not tell its tokens.
 [[nodiscard]] qint64 estimatedTokens(qint64 characters) noexcept;
 // A turn's line: its duration, the tokens the agent wrote (`estimated`: counted from its text)
-// and their rate while it wrote (0: none).
+// and, estimated, their rate while it wrote (0: none).
 [[nodiscard]] QString turnStats(qint64 turnMs, qint64 tokens, bool estimated, double rate);
 // The context in use and the session's cost, as usage_update tells them.
 [[nodiscard]] QString contextUsage(qint64 used, qint64 size, double cost, const QString &currency);

@@ -111,4 +111,34 @@ HostCommand withEnvironment(const QString &program, const QStringList &arguments
     return {.program = u"env"_s, .arguments = command};
 }
 
+QString quickSummary(const QString &before, const QString &after)
+{
+    const QStringList old{before.isEmpty() ? QStringList{} : before.split(u'\n')};
+    const QStringList made{after.isEmpty() ? QStringList{} : after.split(u'\n')};
+    const auto shorter{std::min(old.size(), made.size())};
+    qsizetype head{0};
+    while (head < shorter && old.at(head) == made.at(head)) {
+        ++head;
+    }
+    qsizetype tail{0};
+    while (tail < shorter - head && old.at(old.size() - 1 - tail) == made.at(made.size() - 1 - tail)) {
+        ++tail;
+    }
+    return u"+%1 −%2"_s.arg(made.size() - head - tail).arg(old.size() - head - tail);
+}
+
+std::optional<QString> applied(const QString &file, const QString &oldText, const QString &newText)
+{
+    if (oldText.isEmpty()) {
+        return file.isEmpty() ? std::optional<QString>{newText} : std::nullopt;
+    }
+    const qsizetype at{file.indexOf(oldText)};
+    if (at < 0) {
+        return std::nullopt;
+    }
+    QString result{file};
+    result.replace(at, oldText.size(), newText);
+    return result;
+}
+
 } // namespace kode::plugins::agents

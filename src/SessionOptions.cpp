@@ -178,17 +178,13 @@ void WritingMeter::add(qint64 atMs, qint64 characters) noexcept
     m_lastMs = atMs;
 }
 
-double WritingMeter::rate(qint64 tokens) const noexcept
+double WritingMeter::rate() const noexcept
 {
     constexpr double second{1000.0};
-    if (m_burstMs <= 0 || m_characters <= 0) {
+    if (m_burstMs < minimumMs) {
         return 0;
     }
-    // The bursts' share of the turn's tokens.
-    const double burstTokens{
-        static_cast<double>(tokens) * static_cast<double>(m_burstCharacters) / static_cast<double>(m_characters)
-    };
-    return burstTokens * second / static_cast<double>(m_burstMs);
+    return static_cast<double>(estimatedTokens(m_burstCharacters)) * second / static_cast<double>(m_burstMs);
 }
 
 qint64 estimatedTokens(qint64 characters) noexcept
@@ -207,7 +203,7 @@ QString turnStats(qint64 turnMs, qint64 tokens, bool estimated, double rate)
     const QString approximately{estimated ? u"~"_s : QString{}};
     QString line{duration + u" · "_s + approximately + tr("%1 tokens").arg(shortCount(tokens))};
     if (rate > 0) {
-        line += u" · "_s + approximately + tr("%1 tokens/s").arg(QString::number(rate, 'f', 0));
+        line += u" · ~"_s + tr("%1 tokens/s").arg(QString::number(rate, 'f', 0));
     }
     return line;
 }

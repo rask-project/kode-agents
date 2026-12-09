@@ -27,6 +27,15 @@ class TstClientFiles : public QObject
     Q_OBJECT
 
 private slots:
+    void summarizesAnAgentsChange()
+    {
+        QCOMPARE(quickSummary("a\nb\nc", "a\nB\nB2\nc"), QString("+2 \u22121"));
+        QCOMPARE(quickSummary("", "x\ny"), QString("+2 \u22120"));
+        QCOMPARE(applied("one two one", "one", "1"), std::optional<QString>("1 two one"));
+        QCOMPARE(applied("made", "absent", "x"), std::nullopt);
+        QCOMPARE(applied("", "", "new"), std::optional<QString>("new"));
+    }
+
     void runsOnAHostThroughEnv()
     {
         QCOMPARE(withEnvironment("npx", {"a"}, {}).program, QString("npx"));

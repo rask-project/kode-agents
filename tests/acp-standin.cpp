@@ -138,7 +138,18 @@ void prompt(const QJsonValue &id, const QString &text)
              {"params",
               QJsonObject{
                   {"sessionId", "s1"},
-                  {"toolCall", QJsonObject{{"toolCallId", "t2"}, {"title", "Run make"}}},
+                  {"toolCall",
+                   QJsonObject{
+                       {"toolCallId", "t2"},
+                       {"title", "Edit notes.txt"},
+                       {"content",
+                        QJsonArray{QJsonObject{
+                            {"type", "diff"},
+                            {"path", "notes.txt"},
+                            {"oldText", "two"},
+                            {"newText", "2\nzwei"}
+                        }}},
+                   }},
                   {"options",
                    QJsonArray{
                        QJsonObject{{"optionId", "allow"}, {"name", "Allow"}, {"kind", "allow_once"}},

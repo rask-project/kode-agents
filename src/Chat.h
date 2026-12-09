@@ -106,6 +106,9 @@ public:
     // The edit of the transcript's `row`: shown in Kode's diff view, made, or refused.
     Q_INVOKABLE void reviewEdit(qint32 row) const;
     Q_INVOKABLE void acceptEdit(qint32 row);
+    // The change of a tool call or a permission in the transcript's `row`, in Kode's diff
+    // view: the whole file where its text is found there, else as the agent told it.
+    Q_INVOKABLE void reviewChange(qint32 row);
     Q_INVOKABLE void rejectEdit(qint32 row);
 
     // From the connection: a session/update's `update`, a session/request_permission.

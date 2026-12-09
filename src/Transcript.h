@@ -5,6 +5,8 @@
 #include <QStringList>
 #include <QVariant>
 
+#include <optional>
+
 namespace kode::plugins::agents
 {
 
@@ -35,6 +37,14 @@ public:
         DetailRole,
         // A plan's entries ({content, priority, status}); a permission's options ({optionId, name, kind}).
         EntriesRole,
+        // A tool call's or a permission's change to a file can be shown (a diff in its content).
+        ReviewableRole,
+    };
+    // A change to a file as an agent's diff tells it: a snippet or the whole file.
+    struct Change {
+        QString path;
+        QString before;
+        QString after;
     };
 
     struct Item {
@@ -50,6 +60,7 @@ public:
         // A tool call's terminal (terminal/create's id).
         QString terminal;
         QVariantList entries;
+        Change change;
     };
 
     explicit Transcript(QObject *parent = nullptr);
@@ -61,6 +72,8 @@ public:
     [[nodiscard]] QString title() const { return m_title; }
     [[nodiscard]] const QList<Item> &items() const noexcept { return m_items; }
 
+    // The change of a tool call or a permission (its tool call's), if it has one.
+    [[nodiscard]] std::optional<Change> changeAt(qint32 row) const;
     // A session/update's `update`.
     void apply(const QJsonObject &update);
     // `attached`: what was sent along, by label.
