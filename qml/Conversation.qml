@@ -23,8 +23,9 @@ Item {
     required property Chat chat
 
     readonly property bool dark: Application.styleHints.colorScheme === Qt.ColorScheme.Dark
-    // The Markdown plugin's view (this one's dependency); plain text without it.
-    readonly property Component markdownView: Qt.createComponent("KodePlugins.Markdown", "MarkdownView")
+    // The Markdown plugin's view (this one's dependency); plain text without it. Parented:
+    // the JavaScript engine collects a component it owns, leaving the agent's messages blank.
+    readonly property Component markdownView: Qt.createComponent("KodePlugins.Markdown", "MarkdownView", Component.PreferSynchronous, conversation)
 
     component PlainView: TextEdit {
         property string markdown
@@ -274,12 +275,21 @@ Item {
                                 sourceSize.width: 13
                                 sourceSize.height: 13
                                 color: SystemColors.secondaryLabel
+                                Layout.alignment: Qt.AlignTop
                             }
                             Label {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 text: row.title
                                 elide: Text.ElideRight
                                 font.pixelSize: 12
+                            }
+                            IconImage {
+                                name: conversation.statusSymbol(row.status)
+                                sourceSize.width: 12
+                                sourceSize.height: 12
+                                color: row.status === "failed" ? "#e5534b" : row.status === "completed" ? "#57ab5a" : SystemColors.secondaryLabel
+                                Layout.alignment: Qt.AlignTop
                             }
                             // The change in Kode's diff view.
                             T.AbstractButton {
@@ -303,12 +313,6 @@ Item {
                                     verticalAlignment: Text.AlignVCenter
                                     font.pixelSize: 10
                                 }
-                            }
-                            IconImage {
-                                name: conversation.statusSymbol(row.status)
-                                sourceSize.width: 12
-                                sourceSize.height: 12
-                                color: row.status === "failed" ? "#e5534b" : row.status === "completed" ? "#57ab5a" : SystemColors.secondaryLabel
                             }
                         }
                         Label {
@@ -554,6 +558,25 @@ Item {
                         color: SystemColors.secondaryLabel
                     }
                 }
+            }
+        }
+
+        // While the agent works: a loader below the last message, so it is told
+        // it is processing without watching the Stop button.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            visible: conversation.chat.state === "busy"
+
+            BusyIndicator {
+                implicitWidth: 16
+                implicitHeight: 16
+                running: visible
+            }
+            Label {
+                text: qsTr("The agent is working…")
+                font.pixelSize: 11
+                color: SystemColors.secondaryLabel
             }
         }
 
