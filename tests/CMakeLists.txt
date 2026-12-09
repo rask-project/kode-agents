@@ -1,0 +1,5 @@
+qt_add_executable(tst_registry tst_registry.cpp)
+target_link_libraries(tst_registry PRIVATE agents_core Qt6::Test)
+target_compile_options(tst_registry PRIVATE -fno-exceptions)
+add_test(NAME tst_registry COMMAND tst_registry)
+set_tests_properties(tst_registry PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

@@ -1,0 +1,47 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(kode-plugin-agents VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Qml Quick Svg Test)
+qt_standard_project_setup(REQUIRES 6.12)
+
+# Kode's SDK: KodeSdk_DIR its release's lib/cmake/KodeSdk (tools/fetch-sdk.sh),
+# or a Kode build's sdk/.
+find_package(KodeSdk 1.3 REQUIRED)
+
+# What the tests reach without Kode: the registry's JSON.
+add_library(agents_core STATIC
+    # src
+    src/Registry.h
+    src/Registry.cpp
+)
+target_include_directories(agents_core PUBLIC src)
+target_link_libraries(agents_core PUBLIC Qt6::Core)
+set_target_properties(agents_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Laid out in build/plugin as Kode loads it (kode --plugin-folder build/plugin);
+# package-plugin makes its zip.
+kode_add_plugin(kodeplugin_agents
+    MANIFEST kode-plugin.json
+    QML_FILES
+        # qml
+        qml/SettingsPage.qml
+    SOURCES
+        # src
+        src/AgentRegistry.h
+        src/AgentRegistry.cpp
+)
+# QtSvg: renders the registry's SVG icons into the PNGs the listing shows
+# (Kode embeds the library; Quick's Image reads PNG without a plugin).
+target_link_libraries(kodeplugin_agents PRIVATE agents_core Qt6::Svg)
+
+foreach(target agents_core kodeplugin_agents)
+    target_compile_options(${target} PRIVATE -fno-exceptions -Wall -Wextra)
+endforeach()
+
+enable_testing()
+add_subdirectory(tests)
