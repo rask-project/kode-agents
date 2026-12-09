@@ -80,6 +80,10 @@ AgentConnection::AgentConnection(AgentConfig agent, const QUrl &folder, QObject 
              {u"terminal"_s, true},
              {u"auth"_s, QJsonObject{{u"terminal"_s, true}}},
              {u"elicitation"_s, QJsonObject{{u"form"_s, QJsonObject{}}, {u"url"_s, QJsonObject{}}}},
+             // A10: plans by id, notices, compaction, subagents as sessions of their own.
+             {u"plan"_s, QJsonObject{}},
+             {u"session"_s, QJsonObject{{u"notices"_s, QJsonObject{}}, {u"compaction"_s, QJsonObject{}}}},
+             {u"subagents"_s, QJsonObject{}},
          }},
         {u"clientInfo"_s, QJsonObject{{u"name"_s, u"kode"_s}, {u"title"_s, u"Kode"_s}, {u"version"_s, u"1"_s}}},
     };
@@ -369,6 +373,13 @@ void AgentConnection::notified(const QString &method, const QVariant &params)
         setAuth(authStatusFrom(objectOf(params)));
         return;
     }
+    if (method == u"$/cancel_request"_s) {
+        const QVariant requestId{objectOf(params).value(u"requestId"_s).toVariant()};
+        std::ignore = std::ranges::any_of(m_chats, [&requestId](const QPointer<Chat> &chat) {
+            return !chat.isNull() && chat->requestCancelled(requestId);
+        });
+        return;
+    }
     if (method == u"elicitation/complete"_s) {
         const QString elicitationId{objectOf(params).value(u"elicitationId"_s).toString()};
         std::ranges::for_each(m_chats, [&elicitationId](const QPointer<Chat> &chat) {
@@ -382,8 +393,9 @@ void AgentConnection::notified(const QString &method, const QVariant &params)
         return;
     }
     const QJsonObject notification{objectOf(params)};
-    if (Chat *const chat{m_chats.value(notification.value(u"sessionId"_s).toString())}; chat != nullptr) {
-        chat->sessionUpdate(notification.value(u"update"_s).toObject());
+    const QString sessionId{notification.value(u"sessionId"_s).toString()};
+    if (Chat *const chat{m_chats.value(sessionId)}; chat != nullptr) {
+        chat->sessionUpdate(sessionId, notification.value(u"update"_s).toObject());
     }
 }
 

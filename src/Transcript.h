@@ -24,19 +24,23 @@ public:
     enum Role : quint16 {
         // "user", "agent", "thought", "tool", "plan", "permission", "edit" (a file the agent
         // writes, to review), "elicitation" (the agent's form or link, A7), "notice", "stats"
-        // (a turn's).
+        // (a turn's); A10: "compaction" (the context compacted), "subagent" (a child session the
+        // agent made), "message" (one session's to another: to or from a subagent).
         KindRole = Qt::UserRole + 1,
         TextRole,
         TitleRole,
         // A tool call's: pending, in_progress, completed, failed, cancelled; a permission's:
         // pending, answered, cancelled; an edit's: pending, accepted, rejected, cancelled; an
         // elicitation's: pending, accepted, declined, cancelled, opened (its link, until the agent
-        // says it is done), completed.
+        // says it is done), completed; a notice's: its severity (info, warning, error; empty:
+        // Kode's own); a compaction's: in_progress, completed, failed, cancelled; a subagent's: its
+        // state (running, idle, requires_action, unknown).
         StatusRole,
         // A tool call's kind: read, edit, delete, move, search, execute, think, fetch, other.
         ToolKindRole,
         // A tool call's content as text: its output, the files it edits, its terminal's output;
-        // an edit's lines added and removed; an elicitation's link.
+        // an edit's lines added and removed; an elicitation's link; a notice's description; a
+        // compaction's summary; a message's direction ("to", "from").
         DetailRole,
         // A plan's entries ({content, priority, status}); a permission's options ({optionId, name,
         // kind}); an elicitation's fields (Elicitation.h).
@@ -46,6 +50,9 @@ public:
         // An elicitation's values by field name, and what is wrong with them.
         ValuesRole,
         ErrorRole,
+        // A subagent's session: a subagent's own, a tool call's (its content's "session"), a
+        // message's other end.
+        SessionRole,
     };
     // A change to a file as an agent's diff tells it: a snippet or the whole file.
     struct Change {
@@ -71,10 +78,17 @@ public:
         QString error;
         // An elicitation asked as a permission (Qwen Code's questions): the option that answers it.
         QString answerOption;
+        QString session;
         Change change;
     };
 
     explicit Transcript(QObject *parent = nullptr);
+
+    // The session it shows: a message is "to" another or "from" one by it.
+    void setSessionId(const QString &sessionId) { m_sessionId = sessionId; }
+    // The request asked by `requestId`, still asked, cancelled by the agent ($/cancel_request:
+    // A10): its kind ("permission", "edit", "elicitation"), empty when none.
+    [[nodiscard]] QString cancelRequest(const QVariant &requestId);
 
     [[nodiscard]] int rowCount(const QModelIndex &parent) const override;
     [[nodiscard]] QVariant data(const QModelIndex &index, int role) const override;
@@ -142,11 +156,21 @@ private:
     void appendChunk(const QString &kind, const QJsonObject &update);
     void updateTool(const QJsonObject &update, bool added);
     void setPlan(const QJsonArray &entries);
+    // plan_update: a plan by its id, items or Markdown; plan_removed.
+    void updatePlan(const QJsonObject &plan);
+    void removePlan(const QString &planId);
+    void addAgentNotice(const QJsonObject &notice);
+    void updateCompaction(const QJsonObject &update, bool chunk);
+    void updateSubagent(const QJsonObject &update);
+    void updateMessage(const QJsonObject &update, bool chunk);
+    // The row of the item of `kind` with `id`, the last one; -1: none.
+    [[nodiscard]] qsizetype rowOf(const QString &kind, const QString &id) const;
     void append(Item item);
     void changed(qsizetype row);
 
     QList<Item> m_items;
     QString m_title;
+    QString m_sessionId;
 };
 
 // A content block as text: its text, a link's name, an embedded resource's URI.

@@ -403,6 +403,64 @@ private slots:
         tabs.close(0);
     }
 
+    void showsTheNewerUpdates()
+    {
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.open(0);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        const Transcript &transcript{*chat.transcript()};
+        const auto count{[&transcript](const QString &kind) {
+            return std::ranges::count(transcript.items(), kind, &Transcript::Item::kind);
+        }};
+
+        // Plans by id: one replaced, one removed.
+        chat.send("plans");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(count("plan"), 1);
+        QCOMPARE(
+            transcript.items().at(rowOf(transcript, "plan")).entries.at(0).toMap().value("content").toString(),
+            QString("First, again")
+        );
+
+        chat.send("notice");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        const Transcript::Item &notice{transcript.items().at(rowOf(transcript, "notice"))};
+        QCOMPARE(notice.text, QString("Rate limited"));
+        QCOMPARE(notice.status, QString("warning"));
+        QCOMPARE(notice.detail, QString("Retrying in 5 s"));
+
+        chat.send("compact");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        const Transcript::Item &compaction{transcript.items().at(rowOf(transcript, "compaction"))};
+        QCOMPARE(compaction.status, QString("completed"));
+        QCOMPARE(compaction.detail, QString("Done so far"));
+
+        // A subagent: its card, the message to it, its own conversation.
+        chat.send("subagent");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        const Transcript::Item &subagent{transcript.items().at(rowOf(transcript, "subagent"))};
+        QCOMPARE(subagent.title, QString("Explorer"));
+        QCOMPARE(subagent.status, QString("idle"));
+        const Transcript::Item &message{transcript.items().at(rowOf(transcript, "message"))};
+        QCOMPARE(message.detail, QString("to"));
+        QCOMPARE(chat.sessionName(message.session), QString("Explorer"));
+        QCOMPARE(message.text, QString("Find the tests"));
+        const Transcript *const child{chat.subagent("c1")};
+        QVERIFY(child != nullptr);
+        QCOMPARE(child->items().at(0).text, QString("Found them"));
+        QVERIFY(std::ranges::none_of(transcript.items(), [](const Transcript::Item &item) {
+            return item.text == "Found them";
+        }));
+
+        // A permission the agent gives up: closed, answered as cancelled.
+        chat.send("cancelme");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "permission")).status, QString("cancelled"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("cancelled: -32800"));
+        tabs.close(0);
+    }
+
     void loadsAPastSession()
     {
         ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};

@@ -16,6 +16,7 @@
 
 #include <QPointer>
 
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -155,8 +156,17 @@ public:
     Q_INVOKABLE void reviewChange(qint32 row);
     Q_INVOKABLE void rejectEdit(qint32 row);
 
-    // From the connection: a session/update's `update`, a session/request_permission.
-    void sessionUpdate(const QJsonObject &update);
+    // A subagent's conversation (A10: a child session of this one's agent, its updates as the
+    // main one's), null when unknown; and a session's name: a subagent's title, else the agent's.
+    [[nodiscard]] Q_INVOKABLE kode::plugins::agents::Transcript *subagent(const QString &sessionId);
+    [[nodiscard]] Q_INVOKABLE QString sessionName(const QString &sessionId) const;
+
+    // From the connection: a session/update's `update` (of this session or one of its
+    // subagents'), a session/request_permission.
+    void sessionUpdate(const QString &sessionId, const QJsonObject &update);
+    // $/cancel_request: the request still asked on the page answered as cancelled; false: not
+    // one of this chat's.
+    bool requestCancelled(const QVariant &requestId);
     void permissionRequested(const QVariant &id, const QJsonObject &request);
     // From the connection: elicitation/create and elicitation/complete (A7).
     void elicitationRequested(const QVariant &id, const QJsonObject &request);
@@ -216,6 +226,8 @@ private:
     QPointer<AgentConnection> m_connection;
     std::vector<std::unique_ptr<Terminal>> m_terminals;
     Transcript m_transcript;
+    // The subagents' conversations, by session.
+    std::map<QString, std::unique_ptr<Transcript>> m_subagents;
     QElapsedTimer m_turn;
     // The turn's writing, timed by m_turn.
     WritingMeter m_writing;

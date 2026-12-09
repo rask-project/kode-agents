@@ -328,9 +328,113 @@ bool elicit(const QString &text)
     return false;
 }
 
+// A10, if the client declared it: "plans" (by id, one in Markdown, one removed), "notice",
+// "compact" (a summary in chunks), "subagent" (a child session: its message, its own update,
+// its state), "cancelme" (a permission it gives up: $/cancel_request).
+bool newerUpdates(const QString &text)
+{
+    if (text == "plans") {
+        const auto plan{[](const QString &id, const QString &content) {
+            update(
+                {{"sessionUpdate", "plan_update"},
+                 {"plan",
+                  QJsonObject{
+                      {"type", "items"},
+                      {"planId", id},
+                      {"entries",
+                       QJsonArray{QJsonObject{{"content", content}, {"priority", "high"}, {"status", "pending"}}}},
+                  }}}
+            );
+        }};
+        plan("p1", "First");
+        update(
+            {{"sessionUpdate", "plan_update"},
+             {"plan", QJsonObject{{"type", "markdown"}, {"planId", "p2"}, {"content", "# Second"}}}}
+        );
+        plan("p1", "First, again");
+        update({{"sessionUpdate", "plan_removed"}, {"planId", "p2"}});
+        return true;
+    }
+    if (text == "notice") {
+        update(
+            {{"sessionUpdate", "notice"},
+             {"severity", "warning"},
+             {"title", "Rate limited"},
+             {"description", "Retrying in 5 s"}}
+        );
+        return true;
+    }
+    if (text == "compact") {
+        update({{"sessionUpdate", "compaction_update"}, {"compactionId", "k1"}, {"status", "in_progress"}});
+        for (const QString &part : {"Done ", "so far"}) {
+            update(
+                {{"sessionUpdate", "compaction_summary_chunk"},
+                 {"compactionId", "k1"},
+                 {"content", QJsonObject{{"type", "text"}, {"text", part}}}}
+            );
+        }
+        update({{"sessionUpdate", "compaction_update"}, {"compactionId", "k1"}, {"status", "completed"}});
+        return true;
+    }
+    if (text == "subagent") {
+        update(
+            {{"sessionUpdate", "subagent_update"},
+             {"sessionId", "c1"},
+             {"title", "Explorer"},
+             {"description", "Looks around"},
+             {"state", QJsonObject{{"state", "running"}}}}
+        );
+        update(
+            {{"sessionUpdate", "session_message"},
+             {"messageId", "m1"},
+             {"senderSessionId", g_session},
+             {"recipientSessionId", "c1"},
+             {"content", QJsonArray{QJsonObject{{"type", "text"}, {"text", "Find the tests"}}}}}
+        );
+        send(
+            {{"method", "session/update"},
+             {"params",
+              QJsonObject{
+                  {"sessionId", "c1"},
+                  {"update",
+                   QJsonObject{
+                       {"sessionUpdate", "agent_message_chunk"},
+                       {"content", QJsonObject{{"type", "text"}, {"text", "Found them"}}},
+                   }},
+              }}}
+        );
+        update({{"sessionUpdate", "subagent_update"}, {"sessionId", "c1"}, {"state", QJsonObject{{"state", "idle"}}}});
+        return true;
+    }
+    if (text == "cancelme") {
+        send(
+            {{"id", 400},
+             {"method", "session/request_permission"},
+             {"params",
+              QJsonObject{
+                  {"sessionId", g_session},
+                  {"toolCall", QJsonObject{{"toolCallId", "t9"}, {"title", "Run it"}}},
+                  {"options", QJsonArray{QJsonObject{{"optionId", "allow"}, {"name", "Allow"}, {"kind", "allow_once"}}}
+                  },
+              }}}
+        );
+        send({{"method", "$/cancel_request"}, {"params", QJsonObject{{"requestId", 400}}}});
+        QJsonObject answer{next()};
+        while (answer.value("id").toInt() != 400) {
+            answer = next();
+        }
+        say("agent_message_chunk", "cancelled: " + QString::number(answer.value("error")["code"].toInt()));
+        return true;
+    }
+    return false;
+}
+
 // "read PATH", "write PATH TEXT", "terminal": the client's files and terminals.
 bool client(const QString &text)
 {
+    if (newerUpdates(text)) {
+        return true;
+    }
     if (elicit(text)) {
         return true;
     }

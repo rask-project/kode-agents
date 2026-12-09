@@ -181,448 +181,7 @@ Item {
                     Qt.callLater(messages.positionViewAtEnd);
             }
 
-            delegate: Item {
-                id: row
-
-                required property int index
-                required property string kind
-                required property string text
-                required property string title
-                required property string status
-                required property string toolKind
-                required property string detail
-                required property var entries
-                required property bool reviewable
-                required property var values
-                required property string error
-
-                property bool open: false
-
-                width: ListView.view.width - 6
-                implicitHeight: view.implicitHeight
-                height: implicitHeight
-
-                Loader {
-                    id: view
-
-                    width: parent.width
-                    sourceComponent: row.kind === "user" ? userView : row.kind === "agent" ? agentView : row.kind === "thought" ? thoughtView : row.kind === "tool" ? toolView : row.kind === "plan" ? planView : row.kind === "permission" ? permissionView : row.kind === "edit" ? editView : row.kind === "elicitation" ? elicitationView : row.kind === "stats" ? statsView : noticeView
-                }
-
-                Component {
-                    id: userView
-
-                    Rectangle {
-                        implicitHeight: userColumn.implicitHeight + 12
-                        radius: 8
-                        color: Qt.alpha(SystemColors.controlAccent, 0.18)
-
-                        Column {
-                            id: userColumn
-
-                            x: 8
-                            y: 6
-                            width: parent.width - 16
-                            spacing: 2
-
-                            PlainView {
-                                width: parent.width
-                                markdown: row.text
-                            }
-                            // The images it sent along.
-                            Flow {
-                                width: parent.width
-                                visible: row.kind === "user" && row.entries.length > 0
-                                spacing: 4
-
-                                Repeater {
-                                    model: row.kind === "user" ? row.entries : []
-
-                                    delegate: Image {
-                                        required property string modelData
-
-                                        width: Math.min(implicitWidth, 120)
-                                        height: Math.min(implicitHeight, 120)
-                                        source: modelData
-                                        fillMode: Image.PreserveAspectFit
-                                        asynchronous: true
-                                    }
-                                }
-                            }
-                            // What it sent along.
-                            Label {
-                                width: parent.width
-                                visible: row.detail !== ""
-                                text: "📎 " + row.detail
-                                textFormat: Text.PlainText
-                                wrapMode: Text.Wrap
-                                font.pixelSize: 10
-                                color: SystemColors.secondaryLabel
-                            }
-                        }
-                    }
-                }
-
-                Component {
-                    id: agentView
-
-                    Loader {
-                        id: markdown
-
-                        sourceComponent: conversation.markdownView.status === Component.Ready ? conversation.markdownView : plainView
-
-                        Binding {
-                            target: markdown.item
-                            property: "markdown"
-                            value: row.text
-                        }
-                        Binding {
-                            target: markdown.item
-                            property: "width"
-                            value: markdown.width
-                        }
-                    }
-                }
-
-                Component {
-                    id: plainView
-
-                    PlainView {}
-                }
-
-                Component {
-                    id: thoughtView
-
-                    Label {
-                        text: row.open ? row.text : row.text.split("\n")[0]
-                        wrapMode: Text.Wrap
-                        elide: row.open ? Text.ElideNone : Text.ElideRight
-                        maximumLineCount: row.open ? 10000 : 1
-                        font.italic: true
-                        font.pixelSize: 11
-                        color: SystemColors.secondaryLabel
-
-                        TapHandler {
-                            onTapped: row.open = !row.open
-                        }
-                    }
-                }
-
-                Component {
-                    id: toolView
-
-                    ColumnLayout {
-                        spacing: 2
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 6
-
-                            IconImage {
-                                name: conversation.symbolOf(row.toolKind)
-                                sourceSize.width: 13
-                                sourceSize.height: 13
-                                color: SystemColors.secondaryLabel
-                                Layout.alignment: Qt.AlignTop
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: row.title
-                                elide: Text.ElideRight
-                                font.pixelSize: 12
-                            }
-                            IconImage {
-                                name: conversation.statusSymbol(row.status)
-                                sourceSize.width: 12
-                                sourceSize.height: 12
-                                color: row.status === "failed" ? "#e5534b" : row.status === "completed" ? "#57ab5a" : SystemColors.secondaryLabel
-                                Layout.alignment: Qt.AlignTop
-                            }
-                            // The change in Kode's diff view.
-                            T.AbstractButton {
-                                id: toolReview
-
-                                visible: row.reviewable
-                                implicitWidth: toolReviewText.implicitWidth + 10
-                                implicitHeight: 18
-                                hoverEnabled: true
-                                onClicked: conversation.chat.reviewChange(row.index)
-
-                                background: Rectangle {
-                                    radius: 4
-                                    color: Qt.alpha(SystemColors.label, toolReview.hovered ? 0.14 : 0.07)
-                                }
-                                contentItem: Label {
-                                    id: toolReviewText
-
-                                    text: qsTr("Review")
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    font.pixelSize: 10
-                                }
-                            }
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            Layout.leftMargin: 19
-                            visible: row.detail !== ""
-                            // A command's last lines while closed; a tool's first ones.
-                            text: row.open || row.toolKind !== "execute" ? row.detail : row.detail.split("\n").filter(line => line !== "").slice(-4).join("\n")
-                            wrapMode: Text.Wrap
-                            elide: Text.ElideRight
-                            maximumLineCount: row.open ? 10000 : 3
-                            font.family: "Menlo"
-                            font.pixelSize: 10
-                            color: SystemColors.secondaryLabel
-
-                            TapHandler {
-                                onTapped: row.open = !row.open
-                            }
-                        }
-                    }
-                }
-
-                Component {
-                    id: planView
-
-                    ColumnLayout {
-                        spacing: 3
-
-                        Label {
-                            text: qsTr("Plan")
-                            font.bold: true
-                            font.pixelSize: 11
-                            color: SystemColors.secondaryLabel
-                        }
-                        Repeater {
-                            model: row.entries
-
-                            delegate: RowLayout {
-                                id: entry
-
-                                required property var modelData
-
-                                Layout.fillWidth: true
-                                spacing: 6
-
-                                IconImage {
-                                    Layout.alignment: Qt.AlignTop
-                                    name: conversation.statusSymbol(entry.modelData.status)
-                                    sourceSize.width: 12
-                                    sourceSize.height: 12
-                                    color: entry.modelData.status === "completed" ? "#57ab5a" : SystemColors.secondaryLabel
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: entry.modelData.content
-                                    wrapMode: Text.Wrap
-                                    font.pixelSize: 12
-                                    font.strikeout: entry.modelData.status === "completed"
-                                    color: entry.modelData.status === "completed" ? SystemColors.secondaryLabel : SystemColors.label
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Component {
-                    id: permissionView
-
-                    Rectangle {
-                        implicitHeight: permission.implicitHeight + 16
-                        radius: 8
-                        color: "transparent"
-                        border.width: 1
-                        border.color: Qt.alpha(SystemColors.label, 0.2)
-
-                        ColumnLayout {
-                            id: permission
-
-                            x: 8
-                            y: 8
-                            width: parent.width - 16
-                            spacing: 6
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 6
-
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: qsTr("Allow: %1?").arg(row.title)
-                                    wrapMode: Text.Wrap
-                                    font.pixelSize: 12
-                                }
-                                Label {
-                                    visible: row.detail !== ""
-                                    text: row.detail
-                                    font.family: "Menlo"
-                                    font.pixelSize: 10
-                                    color: SystemColors.secondaryLabel
-                                }
-                            }
-                            Flow {
-                                Layout.fillWidth: true
-                                visible: row.status === "pending"
-                                spacing: 6
-
-                                Button {
-                                    visible: row.reviewable
-                                    text: qsTr("Review")
-                                    onClicked: conversation.chat.reviewChange(row.index)
-
-                                    HelpTag {
-                                        text: qsTr("Show the change in Kode's diff view before allowing it")
-                                    }
-                                }
-
-                                Repeater {
-                                    model: row.entries
-
-                                    delegate: Button {
-                                        required property var modelData
-
-                                        text: modelData.name
-                                        highlighted: modelData.kind === "allow_once"
-                                        onClicked: conversation.chat.answerPermission(row.index, modelData.optionId, modelData.name)
-                                    }
-                                }
-                            }
-                            Label {
-                                visible: row.status !== "pending"
-                                text: row.status === "answered" ? row.text : qsTr("Cancelled")
-                                font.pixelSize: 11
-                                color: SystemColors.secondaryLabel
-                            }
-                        }
-                    }
-                }
-
-                Component {
-                    id: elicitationView
-
-                    ElicitationCard {
-                        chat: conversation.chat
-                        entry: row.index
-                        message: row.text
-                        title: row.title
-                        status: row.status
-                        url: row.detail
-                        fields: row.entries
-                        values: row.values
-                        error: row.error
-                    }
-                }
-
-                Component {
-                    id: editView
-
-                    Rectangle {
-                        implicitHeight: edit.implicitHeight + 16
-                        radius: 8
-                        color: "transparent"
-                        border.width: 1
-                        border.color: Qt.alpha(SystemColors.label, row.status === "pending" ? 0.2 : 0.1)
-
-                        ColumnLayout {
-                            id: edit
-
-                            x: 8
-                            y: 8
-                            width: parent.width - 16
-                            spacing: 6
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 6
-
-                                IconImage {
-                                    name: "pencil.line"
-                                    sourceSize.width: 13
-                                    sourceSize.height: 13
-                                    color: SystemColors.secondaryLabel
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: row.title.split("/").pop()
-                                    elide: Text.ElideMiddle
-                                    font.pixelSize: 12
-                                    font.weight: Font.Medium
-
-                                    HelpTag {
-                                        text: row.title
-                                    }
-                                }
-                                Label {
-                                    text: row.detail
-                                    font.family: "Menlo"
-                                    font.pixelSize: 10
-                                    color: SystemColors.secondaryLabel
-                                }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                visible: row.status === "pending"
-                                spacing: 6
-
-                                Button {
-                                    text: qsTr("Review")
-                                    onClicked: conversation.chat.reviewEdit(row.index)
-
-                                    HelpTag {
-                                        text: qsTr("Show the change in Kode's diff view")
-                                    }
-                                }
-                                Item {
-                                    Layout.fillWidth: true
-                                }
-                                Button {
-                                    text: qsTr("Reject")
-                                    onClicked: conversation.chat.rejectEdit(row.index)
-                                }
-                                Button {
-                                    text: qsTr("Accept")
-                                    highlighted: true
-                                    onClicked: conversation.chat.acceptEdit(row.index)
-                                }
-                            }
-                            Label {
-                                visible: row.status !== "pending"
-                                text: row.status === "accepted" ? qsTr("Accepted") : row.status === "rejected" ? qsTr("Rejected") : qsTr("Cancelled")
-                                font.pixelSize: 11
-                                color: SystemColors.secondaryLabel
-                            }
-                        }
-                    }
-                }
-
-                Component {
-                    id: statsView
-
-                    Label {
-                        text: row.text
-                        horizontalAlignment: Text.AlignRight
-                        font.pixelSize: 10
-                        font.features: {
-                            "tnum": 1
-                        }
-                        color: SystemColors.tertiaryLabel
-                    }
-                }
-
-                Component {
-                    id: noticeView
-
-                    Label {
-                        text: row.text
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: Text.AlignHCenter
-                        font.pixelSize: 11
-                        color: SystemColors.secondaryLabel
-                    }
-                }
-            }
+            delegate: rowDelegate
         }
 
         // While the agent works: a loader below the last message, so it is told
@@ -1210,6 +769,673 @@ Item {
         onDropped: drop => {
             conversation.chat.attachFiles(drop.urls);
             drop.acceptProposedAction();
+        }
+    }
+
+    // A row of a conversation: the main one's, or a subagent's nested under its card (A10).
+    Component {
+        id: rowDelegate
+
+        Item {
+            id: row
+
+            required property int index
+            required property string kind
+            required property string text
+            required property string title
+            required property string status
+            required property string toolKind
+            required property string detail
+            required property var entries
+            required property bool reviewable
+            required property var values
+            required property string error
+            required property string session
+
+            // In a subagent's conversation, nested under its card: what acts on the main one's
+            // rows by index (Review) is left out.
+            readonly property bool nested: row.ListView.view.objectName === "nested"
+
+            property bool open: false
+
+            width: ListView.view.width - 6
+            implicitHeight: view.implicitHeight
+            height: implicitHeight
+
+            Loader {
+                id: view
+
+                width: parent.width
+                sourceComponent: row.kind === "user" ? userView : row.kind === "agent" ? agentView : row.kind === "thought" ? thoughtView : row.kind === "tool" ? toolView : row.kind === "plan" ? planView : row.kind === "permission" ? permissionView : row.kind === "edit" ? editView : row.kind === "elicitation" ? elicitationView : row.kind === "compaction" ? compactionView : row.kind === "subagent" ? subagentView : row.kind === "message" ? messageView : row.kind === "stats" ? statsView : noticeView
+            }
+
+            Component {
+                id: userView
+
+                Rectangle {
+                    implicitHeight: userColumn.implicitHeight + 12
+                    radius: 8
+                    color: Qt.alpha(SystemColors.controlAccent, 0.18)
+
+                    Column {
+                        id: userColumn
+
+                        x: 8
+                        y: 6
+                        width: parent.width - 16
+                        spacing: 2
+
+                        PlainView {
+                            width: parent.width
+                            markdown: row.text
+                        }
+                        // The images it sent along.
+                        Flow {
+                            width: parent.width
+                            visible: row.kind === "user" && row.entries.length > 0
+                            spacing: 4
+
+                            Repeater {
+                                model: row.kind === "user" ? row.entries : []
+
+                                delegate: Image {
+                                    required property string modelData
+
+                                    width: Math.min(implicitWidth, 120)
+                                    height: Math.min(implicitHeight, 120)
+                                    source: modelData
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: true
+                                }
+                            }
+                        }
+                        // What it sent along.
+                        Label {
+                            width: parent.width
+                            visible: row.detail !== ""
+                            text: "📎 " + row.detail
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 10
+                            color: SystemColors.secondaryLabel
+                        }
+                    }
+                }
+            }
+
+            Component {
+                id: agentView
+
+                Loader {
+                    id: markdown
+
+                    sourceComponent: conversation.markdownView.status === Component.Ready ? conversation.markdownView : plainView
+
+                    Binding {
+                        target: markdown.item
+                        property: "markdown"
+                        value: row.text
+                    }
+                    Binding {
+                        target: markdown.item
+                        property: "width"
+                        value: markdown.width
+                    }
+                }
+            }
+
+            Component {
+                id: plainView
+
+                PlainView {}
+            }
+
+            Component {
+                id: thoughtView
+
+                Label {
+                    text: row.open ? row.text : row.text.split("\n")[0]
+                    wrapMode: Text.Wrap
+                    elide: row.open ? Text.ElideNone : Text.ElideRight
+                    maximumLineCount: row.open ? 10000 : 1
+                    font.italic: true
+                    font.pixelSize: 11
+                    color: SystemColors.secondaryLabel
+
+                    TapHandler {
+                        onTapped: row.open = !row.open
+                    }
+                }
+            }
+
+            Component {
+                id: toolView
+
+                ColumnLayout {
+                    spacing: 2
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        IconImage {
+                            name: conversation.symbolOf(row.toolKind)
+                            sourceSize.width: 13
+                            sourceSize.height: 13
+                            color: SystemColors.secondaryLabel
+                            Layout.alignment: Qt.AlignTop
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: row.title
+                            elide: Text.ElideRight
+                            font.pixelSize: 12
+                        }
+                        IconImage {
+                            name: conversation.statusSymbol(row.status)
+                            sourceSize.width: 12
+                            sourceSize.height: 12
+                            color: row.status === "failed" ? "#e5534b" : row.status === "completed" ? "#57ab5a" : SystemColors.secondaryLabel
+                            Layout.alignment: Qt.AlignTop
+                        }
+                        // The change in Kode's diff view.
+                        T.AbstractButton {
+                            id: toolReview
+
+                            visible: row.reviewable && !row.nested
+                            implicitWidth: toolReviewText.implicitWidth + 10
+                            implicitHeight: 18
+                            hoverEnabled: true
+                            onClicked: conversation.chat.reviewChange(row.index)
+
+                            background: Rectangle {
+                                radius: 4
+                                color: Qt.alpha(SystemColors.label, toolReview.hovered ? 0.14 : 0.07)
+                            }
+                            contentItem: Label {
+                                id: toolReviewText
+
+                                text: qsTr("Review")
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                font.pixelSize: 10
+                            }
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 19
+                        visible: row.detail !== ""
+                        // A command's last lines while closed; a tool's first ones.
+                        text: row.open || row.toolKind !== "execute" ? row.detail : row.detail.split("\n").filter(line => line !== "").slice(-4).join("\n")
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideRight
+                        maximumLineCount: row.open ? 10000 : 3
+                        font.family: "Menlo"
+                        font.pixelSize: 10
+                        color: SystemColors.secondaryLabel
+
+                        TapHandler {
+                            onTapped: row.open = !row.open
+                        }
+                    }
+                    // A subagent it started: its conversation under it.
+                    Loader {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 19
+                        active: row.session !== ""
+                        visible: active
+                        sourceComponent: subagentConversation
+                    }
+                }
+            }
+
+            Component {
+                id: planView
+
+                ColumnLayout {
+                    spacing: 3
+
+                    Label {
+                        text: qsTr("Plan")
+                        font.bold: true
+                        font.pixelSize: 11
+                        color: SystemColors.secondaryLabel
+                    }
+                    // A plan in Markdown (plan_update).
+                    PlainView {
+                        Layout.fillWidth: true
+                        visible: row.text !== ""
+                        markdown: row.text
+                    }
+                    Repeater {
+                        model: row.entries
+
+                        delegate: RowLayout {
+                            id: entry
+
+                            required property var modelData
+
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            IconImage {
+                                Layout.alignment: Qt.AlignTop
+                                name: conversation.statusSymbol(entry.modelData.status)
+                                sourceSize.width: 12
+                                sourceSize.height: 12
+                                color: entry.modelData.status === "completed" ? "#57ab5a" : SystemColors.secondaryLabel
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: entry.modelData.content
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 12
+                                font.strikeout: entry.modelData.status === "completed"
+                                color: entry.modelData.status === "completed" ? SystemColors.secondaryLabel : SystemColors.label
+                            }
+                        }
+                    }
+                }
+            }
+
+            Component {
+                id: permissionView
+
+                Rectangle {
+                    implicitHeight: permission.implicitHeight + 16
+                    radius: 8
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Qt.alpha(SystemColors.label, 0.2)
+
+                    ColumnLayout {
+                        id: permission
+
+                        x: 8
+                        y: 8
+                        width: parent.width - 16
+                        spacing: 6
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Allow: %1?").arg(row.title)
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 12
+                            }
+                            Label {
+                                visible: row.detail !== ""
+                                text: row.detail
+                                font.family: "Menlo"
+                                font.pixelSize: 10
+                                color: SystemColors.secondaryLabel
+                            }
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            visible: row.status === "pending"
+                            spacing: 6
+
+                            Button {
+                                visible: row.reviewable
+                                text: qsTr("Review")
+                                onClicked: conversation.chat.reviewChange(row.index)
+
+                                HelpTag {
+                                    text: qsTr("Show the change in Kode's diff view before allowing it")
+                                }
+                            }
+
+                            Repeater {
+                                model: row.entries
+
+                                delegate: Button {
+                                    required property var modelData
+
+                                    text: modelData.name
+                                    highlighted: modelData.kind === "allow_once"
+                                    onClicked: conversation.chat.answerPermission(row.index, modelData.optionId, modelData.name)
+                                }
+                            }
+                        }
+                        Label {
+                            visible: row.status !== "pending"
+                            text: row.status === "answered" ? row.text : qsTr("Cancelled")
+                            font.pixelSize: 11
+                            color: SystemColors.secondaryLabel
+                        }
+                    }
+                }
+            }
+
+            Component {
+                id: elicitationView
+
+                ElicitationCard {
+                    chat: conversation.chat
+                    entry: row.index
+                    message: row.text
+                    title: row.title
+                    status: row.status
+                    url: row.detail
+                    fields: row.entries
+                    values: row.values
+                    error: row.error
+                }
+            }
+
+            Component {
+                id: editView
+
+                Rectangle {
+                    implicitHeight: edit.implicitHeight + 16
+                    radius: 8
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Qt.alpha(SystemColors.label, row.status === "pending" ? 0.2 : 0.1)
+
+                    ColumnLayout {
+                        id: edit
+
+                        x: 8
+                        y: 8
+                        width: parent.width - 16
+                        spacing: 6
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            IconImage {
+                                name: "pencil.line"
+                                sourceSize.width: 13
+                                sourceSize.height: 13
+                                color: SystemColors.secondaryLabel
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: row.title.split("/").pop()
+                                elide: Text.ElideMiddle
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+
+                                HelpTag {
+                                    text: row.title
+                                }
+                            }
+                            Label {
+                                text: row.detail
+                                font.family: "Menlo"
+                                font.pixelSize: 10
+                                color: SystemColors.secondaryLabel
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: row.status === "pending"
+                            spacing: 6
+
+                            Button {
+                                text: qsTr("Review")
+                                onClicked: conversation.chat.reviewEdit(row.index)
+
+                                HelpTag {
+                                    text: qsTr("Show the change in Kode's diff view")
+                                }
+                            }
+                            Item {
+                                Layout.fillWidth: true
+                            }
+                            Button {
+                                text: qsTr("Reject")
+                                onClicked: conversation.chat.rejectEdit(row.index)
+                            }
+                            Button {
+                                text: qsTr("Accept")
+                                highlighted: true
+                                onClicked: conversation.chat.acceptEdit(row.index)
+                            }
+                        }
+                        Label {
+                            visible: row.status !== "pending"
+                            text: row.status === "accepted" ? qsTr("Accepted") : row.status === "rejected" ? qsTr("Rejected") : qsTr("Cancelled")
+                            font.pixelSize: 11
+                            color: SystemColors.secondaryLabel
+                        }
+                    }
+                }
+            }
+
+            Component {
+                id: statsView
+
+                Label {
+                    text: row.text
+                    horizontalAlignment: Text.AlignRight
+                    font.pixelSize: 10
+                    font.features: {
+                        "tnum": 1
+                    }
+                    color: SystemColors.tertiaryLabel
+                }
+            }
+
+            Component {
+                id: noticeView
+
+                // Kode's own (no severity), or the agent's notice in its severity's color.
+                Label {
+                    text: row.detail !== "" ? row.text + "\n" + row.detail : row.text
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignHCenter
+                    font.pixelSize: 11
+                    color: row.status === "error" ? "#e5534b" : row.status === "warning" ? "#c69026" : SystemColors.secondaryLabel
+                }
+            }
+
+            // The context compacted: a divider, its summary under it on a click.
+            Component {
+                id: compactionView
+
+                ColumnLayout {
+                    spacing: 4
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: Qt.alpha(SystemColors.label, 0.15)
+                        }
+                        Label {
+                            text: row.status === "in_progress" ? qsTr("Compacting context…") : row.status === "completed" ? qsTr("Context compacted") : row.status === "failed" ? qsTr("Compaction failed") : qsTr("Compaction cancelled")
+                            font.pixelSize: 11
+                            color: row.status === "failed" ? "#e5534b" : SystemColors.secondaryLabel
+
+                            TapHandler {
+                                onTapped: row.open = !row.open
+                            }
+                        }
+                        IconImage {
+                            visible: row.detail !== ""
+                            name: row.open ? "chevron.down" : "chevron.right"
+                            sourceSize.width: 9
+                            sourceSize.height: 9
+                            color: SystemColors.secondaryLabel
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: Qt.alpha(SystemColors.label, 0.15)
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: row.text !== ""
+                        text: row.text
+                        wrapMode: Text.Wrap
+                        horizontalAlignment: Text.AlignHCenter
+                        font.pixelSize: 11
+                        color: "#e5534b"
+                    }
+                    PlainView {
+                        Layout.fillWidth: true
+                        visible: row.open && row.detail !== ""
+                        markdown: row.detail
+                        font.pixelSize: 11
+                    }
+                }
+            }
+
+            // A subagent the agent made: its title, state and task; its conversation under it.
+            Component {
+                id: subagentView
+
+                Rectangle {
+                    implicitHeight: subagent.implicitHeight + 12
+                    radius: 8
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Qt.alpha(SystemColors.label, 0.15)
+
+                    ColumnLayout {
+                        id: subagent
+
+                        x: 8
+                        y: 6
+                        width: parent.width - 16
+                        spacing: 4
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            IconImage {
+                                name: "person.2"
+                                sourceSize.width: 13
+                                sourceSize.height: 13
+                                color: SystemColors.secondaryLabel
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: row.title !== "" ? row.title : qsTr("Subagent")
+                                elide: Text.ElideRight
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                            }
+                            BusyIndicator {
+                                visible: row.status === "running"
+                                running: visible
+                                implicitWidth: 12
+                                implicitHeight: 12
+                            }
+                            Label {
+                                visible: row.status !== "running"
+                                text: row.status === "idle" ? qsTr("Idle") : row.status === "requires_action" ? qsTr("Waiting for you") : ""
+                                font.pixelSize: 10
+                                color: SystemColors.secondaryLabel
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: row.text !== ""
+                            text: row.text
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 11
+                            color: SystemColors.secondaryLabel
+                        }
+                        Loader {
+                            Layout.fillWidth: true
+                            sourceComponent: subagentConversation
+                        }
+                    }
+                }
+            }
+
+            // One session's message to another: the agent's to a subagent, or a subagent's.
+            Component {
+                id: messageView
+
+                Rectangle {
+                    implicitHeight: message.implicitHeight + 12
+                    radius: 8
+                    color: Qt.alpha(SystemColors.label, 0.05)
+
+                    Column {
+                        id: message
+
+                        x: 8
+                        y: 6
+                        width: parent.width - 16
+                        spacing: 2
+
+                        Label {
+                            width: parent.width
+                            text: row.detail === "to" ? qsTr("To %1").arg(conversation.chat.sessionName(row.session)) : qsTr("From %1").arg(conversation.chat.sessionName(row.session))
+                            font.pixelSize: 10
+                            font.weight: Font.Medium
+                            color: SystemColors.secondaryLabel
+                        }
+                        PlainView {
+                            width: parent.width
+                            markdown: row.text
+                        }
+                    }
+                }
+            }
+
+            // A subagent's conversation, collapsed under a disclosure (its rows made while open).
+            Component {
+                id: subagentConversation
+
+                ColumnLayout {
+                    spacing: 4
+
+                    T.AbstractButton {
+                        id: disclosure
+
+                        implicitWidth: disclosureRow.implicitWidth
+                        implicitHeight: disclosureRow.implicitHeight
+                        onClicked: row.open = !row.open
+
+                        contentItem: RowLayout {
+                            id: disclosureRow
+
+                            spacing: 4
+
+                            IconImage {
+                                name: row.open ? "chevron.down" : "chevron.right"
+                                sourceSize.width: 9
+                                sourceSize.height: 9
+                                color: SystemColors.secondaryLabel
+                            }
+                            Label {
+                                text: row.open ? qsTr("Hide its conversation") : qsTr("Show its conversation")
+                                font.pixelSize: 11
+                                color: SystemColors.secondaryLabel
+                            }
+                        }
+                    }
+                    ListView {
+                        objectName: "nested"
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 4
+                        visible: row.open
+                        implicitHeight: contentHeight
+                        interactive: false
+                        spacing: 8
+                        model: row.open ? conversation.chat.subagent(row.session) : null
+                        delegate: rowDelegate
+                    }
+                }
+            }
         }
     }
 

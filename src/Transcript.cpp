@@ -136,6 +136,8 @@ QVariant Transcript::data(const QModelIndex &index, int role) const
         return item.values;
     case ErrorRole:
         return item.error;
+    case SessionRole:
+        return item.session;
     default:
         return {};
     }
@@ -154,6 +156,7 @@ QHash<int, QByteArray> Transcript::roleNames() const
         {ReviewableRole, "reviewable"},
         {ValuesRole, "values"},
         {ErrorRole, "error"},
+        {SessionRole, "session"},
     };
     return names;
 }
@@ -171,6 +174,18 @@ void Transcript::apply(const QJsonObject &update)
         updateTool(update, kind == u"tool_call"_s);
     } else if (kind == u"plan"_s) {
         setPlan(update.value(u"entries"_s).toArray());
+    } else if (kind == u"plan_update"_s) {
+        updatePlan(update.value(u"plan"_s).toObject());
+    } else if (kind == u"plan_removed"_s) {
+        removePlan(update.value(u"planId"_s).toString());
+    } else if (kind == u"notice"_s) {
+        addAgentNotice(update);
+    } else if (kind == u"compaction_update"_s || kind == u"compaction_summary_chunk"_s) {
+        updateCompaction(update, kind == u"compaction_summary_chunk"_s);
+    } else if (kind == u"subagent_update"_s) {
+        updateSubagent(update);
+    } else if (kind == u"session_message"_s || kind == u"session_message_chunk"_s) {
+        updateMessage(update, kind == u"session_message_chunk"_s);
     } else if (kind == u"session_info_update"_s && update.value(u"title"_s).isString()) {
         m_title = update.value(u"title"_s).toString();
         emit titleChanged();
@@ -466,6 +481,13 @@ void Transcript::updateTool(const QJsonObject &update, bool added)
     if (update.value(u"content"_s).isArray()) {
         const QJsonArray content(update.value(u"content"_s).toArray());
         item.terminal = terminalOf(content);
+        if (const auto session{std::ranges::find_if(
+                content,
+                [](const QJsonValue &block) { return block.toObject().value(u"type"_s).toString() == u"session"_s; }
+            )};
+            session != content.end()) {
+            item.session = session->toObject().value(u"sessionId"_s).toString();
+        }
         if (item.terminal.isEmpty()) {
             item.detail = toolContent(content);
         }
@@ -502,6 +524,167 @@ void Transcript::setPlan(const QJsonArray &entries)
     Item plan{itemOf(u"plan"_s)};
     plan.entries = std::move(list);
     append(std::move(plan));
+}
+
+qsizetype Transcript::rowOf(const QString &kind, const QString &id) const
+{
+    for (qsizetype row{m_items.size() - 1}; row >= 0; --row) {
+        if (m_items.at(row).kind == kind && m_items.at(row).id == id) {
+            return row;
+        }
+    }
+    return -1;
+}
+
+void Transcript::updatePlan(const QJsonObject &plan)
+{
+    const QString planId{plan.value(u"planId"_s).toString()};
+    QVariantList entries;
+    for (const auto &value : plan.value(u"entries"_s).toArray()) {
+        const QJsonObject entry{value.toObject()};
+        entries.append(QVariantMap{
+            {u"content"_s, entry.value(u"content"_s).toString()},
+            {u"priority"_s, entry.value(u"priority"_s).toString()},
+            {u"status"_s, entry.value(u"status"_s).toString()},
+        });
+    }
+    // Markdown: its text.
+    const QString text{
+        plan.value(u"type"_s).toString() == u"markdown"_s ? plan.value(u"content"_s).toString() : QString{}
+    };
+    if (const qsizetype row{rowOf(u"plan"_s, planId)}; row >= 0) {
+        m_items[row].entries = std::move(entries);
+        m_items[row].text = text;
+        changed(row);
+        return;
+    }
+    Item item{itemOf(u"plan"_s)};
+    item.id = planId;
+    item.entries = std::move(entries);
+    item.text = text;
+    append(std::move(item));
+}
+
+void Transcript::removePlan(const QString &planId)
+{
+    const qsizetype row{rowOf(u"plan"_s, planId)};
+    if (row < 0) {
+        return;
+    }
+    beginRemoveRows({}, static_cast<int>(row), static_cast<int>(row));
+    m_items.removeAt(row);
+    endRemoveRows();
+}
+
+void Transcript::addAgentNotice(const QJsonObject &notice)
+{
+    Item item{itemOf(u"notice"_s)};
+    item.text = notice.value(u"title"_s).toString();
+    item.detail = notice.value(u"description"_s).toString();
+    item.status = notice.value(u"severity"_s).toString(u"info"_s);
+    append(std::move(item));
+}
+
+void Transcript::updateCompaction(const QJsonObject &update, bool chunk)
+{
+    const QString id{update.value(u"compactionId"_s).toString()};
+    qsizetype row{rowOf(u"compaction"_s, id)};
+    if (row < 0) {
+        Item item{itemOf(u"compaction"_s)};
+        item.id = id;
+        item.status = u"in_progress"_s;
+        append(std::move(item));
+        row = m_items.size() - 1;
+    }
+    Item &item{m_items[row]};
+    if (chunk) {
+        item.detail += contentText(update.value(u"content"_s).toObject());
+    } else {
+        item.status = update.value(u"status"_s).toString(item.status);
+        item.text = update.value(u"error"_s).toString();
+        if (const QJsonArray summary(update.value(u"summary"_s).toArray()); !summary.isEmpty()) {
+            QStringList parts;
+            for (const auto &block : summary) {
+                parts.append(contentText(block.toObject()));
+            }
+            item.detail = parts.join(QString{});
+        }
+    }
+    changed(row);
+}
+
+void Transcript::updateSubagent(const QJsonObject &update)
+{
+    const QString id{update.value(u"sessionId"_s).toString()};
+    qsizetype row{rowOf(u"subagent"_s, id)};
+    if (row < 0) {
+        Item item{itemOf(u"subagent"_s)};
+        item.id = id;
+        item.session = id;
+        item.status = u"running"_s;
+        append(std::move(item));
+        row = m_items.size() - 1;
+    }
+    // Omitted: kept; null: cleared.
+    Item &item{m_items[row]};
+    if (update.contains(u"title"_s)) {
+        item.title = update.value(u"title"_s).toString();
+    }
+    if (update.contains(u"description"_s)) {
+        item.text = update.value(u"description"_s).toString();
+    }
+    if (update.contains(u"state"_s)) {
+        item.status = update.value(u"state"_s).toObject().value(u"state"_s).toString();
+    }
+    changed(row);
+}
+
+void Transcript::updateMessage(const QJsonObject &update, bool chunk)
+{
+    const QString id{update.value(u"messageId"_s).toString()};
+    qsizetype row{rowOf(u"message"_s, id)};
+    if (row < 0) {
+        append(itemOf(u"message"_s));
+        row = m_items.size() - 1;
+        m_items[row].id = id;
+    }
+    Item &item{m_items[row]};
+    if (chunk) {
+        item.text += contentText(update.value(u"content"_s).toObject());
+        changed(row);
+        return;
+    }
+    const QString sender{update.value(u"senderSessionId"_s).toString()};
+    const QString recipient{update.value(u"recipientSessionId"_s).toString()};
+    const bool outgoing{!sender.isEmpty() && sender == m_sessionId};
+    item.detail = outgoing ? u"to"_s : u"from"_s;
+    item.session = outgoing ? recipient : sender;
+    if (update.value(u"content"_s).isArray()) {
+        QStringList parts;
+        for (const auto &block : update.value(u"content"_s).toArray()) {
+            parts.append(contentText(block.toObject()));
+        }
+        item.text = parts.join(QString{});
+    }
+    changed(row);
+}
+
+QString Transcript::cancelRequest(const QVariant &requestId)
+{
+    const QJsonValue wanted{QJsonValue::fromVariant(requestId)};
+    for (qsizetype row{0}; row < m_items.size(); ++row) {
+        Item &item{m_items[row]};
+        const bool asked{
+            (item.kind == u"permission"_s || item.kind == u"edit"_s || item.kind == u"elicitation"_s) &&
+            item.status == u"pending"_s
+        };
+        if (asked && QJsonValue::fromVariant(item.requestId) == wanted) {
+            item.status = u"cancelled"_s;
+            changed(row);
+            return item.kind;
+        }
+    }
+    return {};
 }
 
 void Transcript::append(Item item)

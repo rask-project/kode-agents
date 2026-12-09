@@ -22,6 +22,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMimeData>
+#include <QQmlEngine>
 #include <QSettings>
 #include <QThreadPool>
 #include <QUrl>
@@ -45,6 +46,8 @@ constexpr qint64 kRefused{-32000};
 constexpr qint64 kInvalidParams{-32602};
 // The ACP's error for a session the agent needs a sign-in for.
 constexpr qint64 kAuthRequired{-32000};
+// JSON-RPC's "request cancelled" ($/cancel_request).
+constexpr qint64 kRequestCancelled{-32800};
 
 // The document open on `url` with its text read; none: the file is read or written.
 sdk::DocumentRef *openDocument(const QUrl &url)
@@ -195,8 +198,14 @@ Chat::Chat(AgentConnection &connection, QUrl folder, Past past, QObject *parent)
 
 Chat::~Chat()
 {
-    if (m_connection != nullptr && !m_sessionId.isEmpty()) {
+    if (m_connection == nullptr) {
+        return;
+    }
+    if (!m_sessionId.isEmpty()) {
         m_connection->detach(m_sessionId);
+    }
+    for (const auto &[id, transcript] : m_subagents) {
+        m_connection->detach(id);
     }
 }
 
@@ -281,6 +290,7 @@ void Chat::openSession()
         params.insert(u"systemPrompt"_s, systemPrompt(instructions));
     }
     if (past) {
+        m_transcript.setSessionId(m_loadId);
         params.insert(u"sessionId"_s, m_loadId);
         // A loaded session's history comes as updates before the answer.
         m_connection->attach(m_loadId, this);
@@ -300,6 +310,7 @@ void Chat::openSession()
                 return;
             }
             m_sessionId = past ? m_loadId : answer->toObject().value(u"sessionId"_s).toString();
+            m_transcript.setSessionId(m_sessionId);
             if (m_connection != nullptr) {
                 m_connection->attach(m_sessionId, this);
             }
@@ -612,6 +623,10 @@ void Chat::cancel()
     for (const QVariant &id : left.elicitations) {
         connection->respond(QJsonValue::fromVariant(id), QJsonObject{{u"action"_s, u"cancel"_s}});
     }
+    // The subagents' tool calls still running.
+    for (const auto &[id, transcript] : m_subagents) {
+        std::ignore = transcript->cancelTurn();
+    }
 }
 
 void Chat::rename(const QString &title)
@@ -868,13 +883,69 @@ void Chat::turnEnded(const QJsonObject &result)
     m_transcript.addStats(turnStats(m_turn.elapsed(), tokens, !told, m_writing.rate()));
 }
 
-void Chat::sessionUpdate(const QJsonObject &update)
+void Chat::sessionUpdate(const QString &sessionId, const QJsonObject &update)
 {
+    // A subagent announced: its updates come here too, into its own conversation.
+    if (update.value(u"sessionUpdate"_s).toString() == u"subagent_update"_s) {
+        const QString child{update.value(u"sessionId"_s).toString()};
+        if (!child.isEmpty() && !m_subagents.contains(child)) {
+            auto transcript{std::make_unique<Transcript>()};
+            transcript->setSessionId(child);
+            QQmlEngine::setObjectOwnership(transcript.get(), QQmlEngine::CppOwnership);
+            m_subagents.emplace(child, std::move(transcript));
+            if (m_connection != nullptr) {
+                m_connection->attach(child, this);
+            }
+        }
+    }
+    const bool main{sessionId.isEmpty() || sessionId == m_sessionId || sessionId == m_loadId};
+    if (!main) {
+        if (const auto found{m_subagents.find(sessionId)}; found != m_subagents.end()) {
+            found->second->apply(update);
+        }
+        return;
+    }
     if (applySessionUpdate(update)) {
         return;
     }
     countWriting(update);
     m_transcript.apply(update);
+}
+
+Transcript *Chat::subagent(const QString &sessionId)
+{
+    const auto found{m_subagents.find(sessionId)};
+    return found == m_subagents.end() ? nullptr : found->second.get();
+}
+
+QString Chat::sessionName(const QString &sessionId) const
+{
+    const auto &items{m_transcript.items()};
+    const auto found{std::ranges::find_if(items, [&sessionId](const Transcript::Item &item) {
+        return item.kind == u"subagent"_s && item.id == sessionId;
+    })};
+    if (found != items.end() && !found->title.isEmpty()) {
+        return found->title;
+    }
+    return found != items.end() ? tr("Subagent") : agentName();
+}
+
+bool Chat::requestCancelled(const QVariant &requestId)
+{
+    const QString kind{m_transcript.cancelRequest(requestId)};
+    if (kind.isEmpty()) {
+        return false;
+    }
+    if (kind == u"edit"_s) {
+        const QJsonValue wanted{QJsonValue::fromVariant(requestId)};
+        m_writes.removeIf([&wanted](const PendingWrite &pending) {
+            return QJsonValue::fromVariant(pending.requestId) == wanted;
+        });
+    }
+    if (sdk::JsonRpc *const connection{rpc()}; connection != nullptr) {
+        connection->respondError(QJsonValue::fromVariant(requestId), kRequestCancelled, tr("Cancelled by the agent."));
+    }
+    return true;
 }
 
 void Chat::permissionRequested(const QVariant &id, const QJsonObject &request)

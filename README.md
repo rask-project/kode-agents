@@ -66,6 +66,11 @@ Servers: stdio (a command, arguments, environment) or http and sse (a URL,
 headers, a secret one in the Keychain), for all agents or some; one an agent
 does not take is left out with a notice.
 
+Stage A10: the stream's newer updates — plans by id (items or Markdown,
+removed), the agent's notices in their severity's color, context compaction
+(a divider, its summary), subagents as cards with their own conversation
+nested under them, and a request the agent cancels closed on the page.
+
 ## Building
 
 Against Kode's plugin SDK: the `KodeSdk-<version>-macos-arm64.tar.xz` of a
