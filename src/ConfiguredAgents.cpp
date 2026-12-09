@@ -11,8 +11,6 @@ namespace kode::plugins::agents
 namespace
 {
 
-// The plugin's setting (Kode's plugins/<id>/settings, as Plugin.setSetting's).
-constexpr auto kAgentsKey = "plugins/agents/settings/agents";
 // Typing pauses this long before the executable is looked for.
 constexpr qint32 kCheckDelayMs{400};
 
@@ -20,7 +18,7 @@ constexpr qint32 kCheckDelayMs{400};
 
 ConfiguredAgents::ConfiguredAgents(QObject *parent)
     : QAbstractListModel{parent}
-    , m_agents{agentsFromJson(QSettings{}.value(kAgentsKey).toString())}
+    , m_agents{agentsFromJson(QSettings{}.value(agentsKey).toString())}
 {
     m_checkTimer.setSingleShot(true);
     m_checkTimer.setInterval(kCheckDelayMs);
@@ -256,7 +254,7 @@ void ConfiguredAgents::setCheck(Check check)
 
 void ConfiguredAgents::store() const
 {
-    QSettings{}.setValue(kAgentsKey, agentsToJson(m_agents));
+    QSettings{}.setValue(agentsKey, agentsToJson(m_agents));
 }
 
 } // namespace kode::plugins::agents

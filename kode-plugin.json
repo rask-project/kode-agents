@@ -12,6 +12,14 @@
     "markdown"
   ],
   "contributes": {
+    "panelPages": [
+      {
+        "component": "AgentPage",
+        "title": "Agent",
+        "icon": "sparkles",
+        "at": "right"
+      }
+    ],
     "settingsPage": "SettingsPage"
   }
 }

@@ -11,6 +11,11 @@ Plugins > Agents — each from the registry's template (with its icon) or
 `<Custom>`: name, executable, arguments, environment changes. Only the
 `npx`/`uvx` distributions are filled in; a binary's is listed as such.
 
+Stage A2 (under way): the Agent page in the right panel — a conversation
+with one of them in the window's folder: messages (Markdown through the
+Markdown plugin), thoughts, tool calls, the plan, permission requests as
+buttons, Stop, past sessions.
+
 ## Building
 
 Against Kode's plugin SDK: the `KodeSdk-<version>-macos-arm64.tar.xz` of a
@@ -33,7 +38,9 @@ cmake --build build --target package-plugin   # build/kode-plugin-agents-0.1.0-m
 ```
 
 Settings > Plugins > Agents lists the agents configured (the registry after
-the consent).
+the consent); the Agent page (the right panel) talks with them. The
+Markdown plugin (`kode-markdown`) must be installed too: this one depends on
+it.
 
 ## Releasing
 
@@ -52,9 +59,13 @@ publishes the zip and its SHA-256 on a GitHub Release.
   folder), the icons' `currentColor` replaced, rendered to PNGs on a worker.
 - `src/ConfiguredAgents`: the agents configured (the plugin's settings) and
   the draft being edited, kept by Save.
+- `src/Transcript`: a session's conversation from its `session/update`s
+  (pure); `src/Chat`: a folder's agent process and the ACP over its stdio,
+  the sessions kept; `src/Chats`: the QML singleton, a `Chat` per folder.
 - `qml/SettingsPage.qml`: the registry and Add, the list, the form, the
-  consent.
-- `tests/`: `tst_registry` (the parsing), `tst_agentconfig`.
+  consent; `qml/AgentPage.qml`: the conversation.
+- `tests/`: `tst_registry` (the parsing), `tst_agentconfig`,
+  `tst_transcript`, `tst_chat` (against `acp-standin`, a stand-in agent).
 - `tools/fetch-sdk.sh`: Kode's SDK from its releases.
 - `.github/workflows/`: `ci.yml` (build, tests, qmllint, the zip as an
   artifact) and `release.yml` (a `v*` tag: the zip on a GitHub Release).

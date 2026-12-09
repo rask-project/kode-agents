@@ -20,6 +20,8 @@ add_library(agents_core STATIC
     src/AgentConfig.cpp
     src/Registry.h
     src/Registry.cpp
+    src/Transcript.h
+    src/Transcript.cpp
 )
 target_include_directories(agents_core PUBLIC src)
 target_link_libraries(agents_core PUBLIC Qt6::Core)
@@ -31,11 +33,16 @@ kode_add_plugin(kodeplugin_agents
     MANIFEST kode-plugin.json
     QML_FILES
         # qml
+        qml/AgentPage.qml
         qml/SettingsPage.qml
     SOURCES
         # src
         src/AgentRegistry.h
         src/AgentRegistry.cpp
+        src/Chat.h
+        src/Chat.cpp
+        src/Chats.h
+        src/Chats.cpp
         src/ConfiguredAgents.h
         src/ConfiguredAgents.cpp
 )

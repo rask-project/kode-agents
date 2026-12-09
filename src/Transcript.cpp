@@ -1,0 +1,304 @@
+#include "Transcript.h"
+
+#include <QJsonArray>
+
+#include <algorithm>
+
+using namespace Qt::StringLiterals;
+
+namespace kode::plugins::agents
+{
+namespace
+{
+
+// A tool call's content (its `content` array) as text: each block's text, a
+// diff's file, a terminal's mention.
+QString toolContent(const QJsonArray &content)
+{
+    QStringList parts;
+    for (const auto &value : content) {
+        const QJsonObject item{value.toObject()};
+        const QString type{item.value(u"type"_s).toString()};
+        if (type == u"content"_s) {
+            parts.append(contentText(item.value(u"content"_s).toObject()));
+        } else if (type == u"diff"_s) {
+            parts.append(item.value(u"path"_s).toString());
+        } else if (type == u"terminal"_s) {
+            parts.append(QObject::tr("(a terminal)"));
+        }
+    }
+    parts.removeAll(QString{});
+    return parts.join(u'\n');
+}
+
+QString firstLocation(const QJsonArray &locations)
+{
+    return locations.isEmpty() ? QString{} : locations.first().toObject().value(u"path"_s).toString();
+}
+
+Transcript::Item itemOf(const QString &kind)
+{
+    Transcript::Item item;
+    item.kind = kind;
+    return item;
+}
+
+bool settled(const QString &status)
+{
+    return status == u"completed"_s || status == u"failed"_s || status == u"cancelled"_s;
+}
+
+} // namespace
+
+QString contentText(const QJsonObject &block)
+{
+    const QString type{block.value(u"type"_s).toString()};
+    if (type == u"text"_s) {
+        return block.value(u"text"_s).toString();
+    }
+    if (type == u"resource_link"_s) {
+        return u"["_s + block.value(u"name"_s).toString() + u"]("_s + block.value(u"uri"_s).toString() + u")"_s;
+    }
+    if (type == u"resource"_s) {
+        return block.value(u"resource"_s).toObject().value(u"uri"_s).toString();
+    }
+    if (type == u"image"_s) {
+        return QObject::tr("(an image)");
+    }
+    return {};
+}
+
+Transcript::Transcript(QObject *parent) : QAbstractListModel{parent} {}
+
+int Transcript::rowCount(const QModelIndex &parent) const
+{
+    return parent.isValid() ? 0 : static_cast<int>(m_items.size());
+}
+
+QVariant Transcript::data(const QModelIndex &index, int role) const
+{
+    if (!index.isValid() || index.row() >= m_items.size()) {
+        return {};
+    }
+    const Item &item{m_items.at(index.row())};
+    switch (role) {
+    case KindRole:
+        return item.kind;
+    case TextRole:
+        return item.text;
+    case TitleRole:
+        return item.title;
+    case StatusRole:
+        return item.status;
+    case ToolKindRole:
+        return item.toolKind;
+    case DetailRole:
+        return item.detail;
+    case EntriesRole:
+        return item.entries;
+    default:
+        return {};
+    }
+}
+
+QHash<int, QByteArray> Transcript::roleNames() const
+{
+    static const QHash<int, QByteArray> names{
+        {KindRole, "kind"},
+        {TextRole, "text"},
+        {TitleRole, "title"},
+        {StatusRole, "status"},
+        {ToolKindRole, "toolKind"},
+        {DetailRole, "detail"},
+        {EntriesRole, "entries"},
+    };
+    return names;
+}
+
+void Transcript::apply(const QJsonObject &update)
+{
+    const QString kind{update.value(u"sessionUpdate"_s).toString()};
+    if (kind == u"agent_message_chunk"_s) {
+        appendChunk(u"agent"_s, update);
+    } else if (kind == u"user_message_chunk"_s) {
+        appendChunk(u"user"_s, update);
+    } else if (kind == u"agent_thought_chunk"_s) {
+        appendChunk(u"thought"_s, update);
+    } else if (kind == u"tool_call"_s || kind == u"tool_call_update"_s) {
+        updateTool(update, kind == u"tool_call"_s);
+    } else if (kind == u"plan"_s) {
+        setPlan(update.value(u"entries"_s).toArray());
+    } else if (kind == u"session_info_update"_s && update.value(u"title"_s).isString()) {
+        m_title = update.value(u"title"_s).toString();
+        emit titleChanged();
+    }
+}
+
+void Transcript::addUser(const QString &text)
+{
+    Item user{itemOf(u"user"_s)};
+    user.text = text;
+    append(std::move(user));
+}
+
+void Transcript::addNotice(const QString &text)
+{
+    Item notice{itemOf(u"notice"_s)};
+    notice.text = text;
+    append(std::move(notice));
+}
+
+void Transcript::addPermission(const QVariant &requestId, const QJsonObject &toolCall, const QJsonArray &options)
+{
+    QVariantList entries;
+    for (const auto &value : options) {
+        const QJsonObject option{value.toObject()};
+        entries.append(QVariantMap{
+            {u"optionId"_s, option.value(u"optionId"_s).toString()},
+            {u"name"_s, option.value(u"name"_s).toString()},
+            {u"kind"_s, option.value(u"kind"_s).toString()},
+        });
+    }
+    Item permission{itemOf(u"permission"_s)};
+    permission.requestId = requestId;
+    permission.id = toolCall.value(u"toolCallId"_s).toString();
+    permission.title = toolCall.value(u"title"_s).toString();
+    permission.status = u"pending"_s;
+    permission.entries = std::move(entries);
+    append(std::move(permission));
+}
+
+QVariant Transcript::answerPermission(qint32 row, const QString &name)
+{
+    if (row < 0 || row >= m_items.size() || m_items.at(row).kind != u"permission"_s ||
+        m_items.at(row).status != u"pending"_s) {
+        return {};
+    }
+    m_items[row].status = u"answered"_s;
+    m_items[row].text = name;
+    changed(row);
+    return m_items.at(row).requestId;
+}
+
+QVariantList Transcript::cancelTurn()
+{
+    QVariantList requests;
+    for (qsizetype row{0}; row < m_items.size(); ++row) {
+        Item &item{m_items[row]};
+        const bool running{item.kind == u"tool"_s && !settled(item.status)};
+        const bool asking{item.kind == u"permission"_s && item.status == u"pending"_s};
+        if (!running && !asking) {
+            continue;
+        }
+        if (asking) {
+            requests.append(item.requestId);
+        }
+        item.status = u"cancelled"_s;
+        changed(row);
+    }
+    return requests;
+}
+
+void Transcript::clear()
+{
+    beginResetModel();
+    m_items.clear();
+    endResetModel();
+    if (!m_title.isEmpty()) {
+        m_title.clear();
+        emit titleChanged();
+    }
+}
+
+void Transcript::appendChunk(const QString &kind, const QJsonObject &update)
+{
+    const QString text{contentText(update.value(u"content"_s).toObject())};
+    const QString messageId{update.value(u"messageId"_s).toString()};
+    if (!m_items.isEmpty() && m_items.constLast().kind == kind &&
+        (messageId.isEmpty() || m_items.constLast().id == messageId)) {
+        m_items.last().text += text;
+        changed(m_items.size() - 1);
+        return;
+    }
+    Item message{itemOf(kind)};
+    message.text = text;
+    message.id = messageId;
+    append(std::move(message));
+}
+
+void Transcript::updateTool(const QJsonObject &update, bool added)
+{
+    const QString id{update.value(u"toolCallId"_s).toString()};
+    const auto found{std::ranges::find_if(m_items.crbegin(), m_items.crend(), [&id](const Item &item) {
+        return item.kind == u"tool"_s && item.id == id;
+    })};
+    qsizetype row{std::distance(found, m_items.crend()) - 1};
+    if (row < 0) {
+        if (!added && !update.contains(u"title"_s)) {
+            return;
+        }
+        Item tool{itemOf(u"tool"_s)};
+        tool.id = id;
+        tool.status = u"pending"_s;
+        tool.toolKind = u"other"_s;
+        append(std::move(tool));
+        row = m_items.size() - 1;
+    }
+    Item &item{m_items[row]};
+    if (update.value(u"title"_s).isString()) {
+        item.title = update.value(u"title"_s).toString();
+    }
+    if (update.value(u"kind"_s).isString()) {
+        item.toolKind = update.value(u"kind"_s).toString();
+    }
+    if (update.value(u"status"_s).isString()) {
+        item.status = update.value(u"status"_s).toString();
+    }
+    if (update.value(u"content"_s).isArray()) {
+        item.detail = toolContent(update.value(u"content"_s).toArray());
+    }
+    if (item.detail.isEmpty() && update.value(u"locations"_s).isArray()) {
+        item.detail = firstLocation(update.value(u"locations"_s).toArray());
+    }
+    changed(row);
+}
+
+void Transcript::setPlan(const QJsonArray &entries)
+{
+    QVariantList list;
+    for (const auto &value : entries) {
+        const QJsonObject entry{value.toObject()};
+        list.append(QVariantMap{
+            {u"content"_s, entry.value(u"content"_s).toString()},
+            {u"priority"_s, entry.value(u"priority"_s).toString()},
+            {u"status"_s, entry.value(u"status"_s).toString()},
+        });
+    }
+    // The turn's plan: after the last message of the user.
+    for (qsizetype row{m_items.size() - 1}; row >= 0 && m_items.at(row).kind != u"user"_s; --row) {
+        if (m_items.at(row).kind == u"plan"_s) {
+            m_items[row].entries = std::move(list);
+            changed(row);
+            return;
+        }
+    }
+    Item plan{itemOf(u"plan"_s)};
+    plan.entries = std::move(list);
+    append(std::move(plan));
+}
+
+void Transcript::append(Item item)
+{
+    const auto row{static_cast<qint32>(m_items.size())};
+    beginInsertRows({}, row, row);
+    m_items.append(std::move(item));
+    endInsertRows();
+}
+
+void Transcript::changed(qsizetype row)
+{
+    const QModelIndex at{index(static_cast<qint32>(row))};
+    emit dataChanged(at, at);
+}
+
+} // namespace kode::plugins::agents

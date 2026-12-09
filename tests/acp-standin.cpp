@@ -1,0 +1,104 @@
+// A stand-in ACP agent for tst_chat (docs/AGENTS.md, A5): JSON-RPC a line at a
+// time on stdio. A prompt "permission" asks for one, "slow" waits for the
+// cancel, any other streams a message, a plan and a tool call.
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+#include <iostream>
+#include <string>
+
+namespace
+{
+
+void send(const QJsonObject &message)
+{
+    QJsonObject framed{message};
+    framed.insert("jsonrpc", "2.0");
+    std::cout << QJsonDocument{framed}.toJson(QJsonDocument::Compact).toStdString() << '\n' << std::flush;
+}
+
+void update(const QJsonObject &content)
+{
+    send({{"method", "session/update"}, {"params", QJsonObject{{"sessionId", "s1"}, {"update", content}}}});
+}
+
+void say(const QString &kind, const QString &text)
+{
+    update({{"sessionUpdate", kind}, {"content", QJsonObject{{"type", "text"}, {"text", text}}}});
+}
+
+QJsonObject next()
+{
+    std::string line;
+    if (!std::getline(std::cin, line)) {
+        std::exit(0);
+    }
+    return QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
+}
+
+void prompt(const QJsonValue &id, const QString &text)
+{
+    if (text == "permission") {
+        send({{"id", 100},
+              {"method", "session/request_permission"},
+              {"params",
+               QJsonObject{
+                   {"sessionId", "s1"},
+                   {"toolCall", QJsonObject{{"toolCallId", "t2"}, {"title", "Run make"}}},
+                   {"options",
+                    QJsonArray{
+                        QJsonObject{{"optionId", "allow"}, {"name", "Allow"}, {"kind", "allow_once"}},
+                        QJsonObject{{"optionId", "reject"}, {"name", "Reject"}, {"kind", "reject_once"}},
+                    }},
+               }}});
+        QJsonObject answer{next()};
+        while (answer.value("id").toInt() != 100) {
+            answer = next();
+        }
+        say("agent_message_chunk", "allowed: " + answer.value("result")["outcome"]["optionId"].toString());
+    } else if (text == "slow") {
+        while (next().value("method").toString() != "session/cancel") {
+        }
+        send({{"id", id}, {"result", QJsonObject{{"stopReason", "cancelled"}}}});
+        return;
+    } else {
+        say("agent_message_chunk", "Hello ");
+        say("agent_message_chunk", "world");
+        update({{"sessionUpdate", "plan"},
+                {"entries", QJsonArray{QJsonObject{{"content", "Look"}, {"priority", "high"}, {"status", "completed"}}}}});
+        update({{"sessionUpdate", "tool_call"}, {"toolCallId", "t1"}, {"title", "Read a.cpp"}, {"kind", "read"}});
+        update({{"sessionUpdate", "tool_call_update"}, {"toolCallId", "t1"}, {"status", "completed"}});
+        update({{"sessionUpdate", "session_info_update"}, {"title", "Greeting"}});
+    }
+    send({{"id", id}, {"result", QJsonObject{{"stopReason", "end_turn"}}}});
+}
+
+} // namespace
+
+int main()
+{
+    for (;;) {
+        const QJsonObject message{next()};
+        const QString method{message.value("method").toString()};
+        const QJsonValue id{message.value("id")};
+        const QJsonObject params{message.value("params").toObject()};
+        if (method == "initialize") {
+            send({{"id", id},
+                  {"result",
+                   QJsonObject{
+                       {"protocolVersion", params.value("protocolVersion")},
+                       {"agentCapabilities", QJsonObject{{"loadSession", true}}},
+                       {"authMethods", QJsonArray{}},
+                   }}});
+        } else if (method == "session/new") {
+            send({{"id", id}, {"result", QJsonObject{{"sessionId", "s1"}}}});
+        } else if (method == "session/load") {
+            say("user_message_chunk", "earlier");
+            say("agent_message_chunk", "an answer");
+            send({{"id", id}, {"result", QJsonObject{}}});
+        } else if (method == "session/prompt") {
+            prompt(id, params.value("prompt").toArray().at(0)["text"].toString());
+        }
+    }
+}

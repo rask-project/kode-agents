@@ -9,6 +9,9 @@
 namespace kode::plugins::agents
 {
 
+// The setting the agents are kept in (Kode's plugins/<id>/settings, as Plugin.setSetting's).
+inline constexpr auto agentsKey = "plugins/agents/settings/agents";
+
 // An agent the user configured (docs/AGENTS.md, stage A1): how Kode starts
 // it. `templateId` names the registry's entry it was filled from, empty for
 // <Custom>; `arguments` is kept as typed, split as a shell would when the

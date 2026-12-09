@@ -1,0 +1,218 @@
+#include "AgentConfig.h"
+#include "Chat.h"
+
+#include <Kode/Sdk/Host.h>
+#include <Kode/Sdk/Process.h>
+
+#include <QProcess>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace kode::plugins::agents;
+using namespace kode::sdk;
+
+namespace
+{
+
+// A program run here, as Kode runs a plugin's.
+class LocalRun : public ProcessRun
+{
+public:
+    explicit LocalRun(Process &process)
+    {
+        QObject::connect(&m_process, &QProcess::started, &process, [&process]() { process.runStarted(); });
+        QObject::connect(&m_process, &QProcess::readyReadStandardOutput, &process, [this, &process]() {
+            process.runOutput(m_process.readAllStandardOutput());
+        });
+        QObject::connect(&m_process, &QProcess::readyReadStandardError, &process, [this, &process]() {
+            process.runErrors(m_process.readAllStandardError());
+        });
+        QObject::connect(&m_process, &QProcess::finished, &process, [&process](int code) {
+            process.runFinished(code, {});
+        });
+        QObject::connect(&m_process, &QProcess::errorOccurred, &process, [this, &process](QProcess::ProcessError e) {
+            if (e == QProcess::FailedToStart) {
+                process.runFinished(-1, m_process.errorString());
+            }
+        });
+        m_process.start(process.program(), process.arguments());
+    }
+    ~LocalRun() override
+    {
+        m_process.disconnect();
+        m_process.kill();
+        m_process.waitForFinished(1000);
+    }
+    LocalRun(const LocalRun &) = delete;
+    LocalRun &operator=(const LocalRun &) = delete;
+    LocalRun(LocalRun &&) = delete;
+    LocalRun &operator=(LocalRun &&) = delete;
+
+    void write(QByteArrayView bytes) override { m_process.write(bytes.toByteArray()); }
+    void closeWrite() override { m_process.closeWriteChannel(); }
+    void terminate() override { m_process.terminate(); }
+
+private:
+    QProcess m_process;
+};
+
+// A Host running programs here and nothing else, for the plugin's own tests (no Kode).
+class FakeHost : public Host
+{
+public:
+    [[nodiscard]] std::unique_ptr<ProcessRun> startProcess(Process &process) override
+    {
+        return std::make_unique<LocalRun>(process);
+    }
+
+    void readFile(const QUrl &, const QObject *, BytesRead done) override { done(std::unexpected{QString{}}); }
+    void writeFile(const QUrl &, const QByteArray &, const QObject *, Written done) override
+    {
+        done(std::unexpected{QString{}});
+    }
+    void stat(const QUrl &, const QObject *, Stated done) override { done(std::unexpected{QString{}}); }
+    void list(const QUrl &, const QObject *, Listed done) override { done(std::unexpected{QString{}}); }
+    void trash(const QUrl &, const QObject *, Written done) override { done(std::unexpected{QString{}}); }
+    void
+    diffLines(const QString &, const QString &, const QObject *, std::function<void(QList<LineChange>)> done) override
+    {
+        done({});
+    }
+    void setBuildFolder(const QUrl &, const QUrl &) override {}
+    [[nodiscard]] QUrl buildFolder(const QUrl &) const override { return {}; }
+    [[nodiscard]] QUrl activeFolder() const override { return {}; }
+    [[nodiscard]] QVariant setting(const QString &, const QString &) const override { return {}; }
+    void setSetting(const QString &, const QString &, const QVariant &) override {}
+    [[nodiscard]] QList<quint64> documents() const override { return {}; }
+    [[nodiscard]] quint64 activeDocument() const override { return 0; }
+    [[nodiscard]] ViewRef *activeView() const override { return nullptr; }
+    [[nodiscard]] DocumentState documentState(quint64) const override { return {}; }
+    [[nodiscard]] qint64 length(quint64) const override { return 0; }
+    [[nodiscard]] qint64 lineCount(quint64) const override { return 0; }
+    [[nodiscard]] QString text(quint64, qint64, qint64) const override { return {}; }
+    [[nodiscard]] QString line(quint64, qint64) const override { return {}; }
+    [[nodiscard]] qint64 lineAt(quint64, qint64) const override { return 0; }
+    [[nodiscard]] qint64 lineStart(quint64, qint64) const override { return 0; }
+    bool applyEdits(quint64, const QList<Edit> &) override { return false; }
+    bool save(quint64) override { return false; }
+    void setMarks(quint64, const QList<LineMark> &, QObject *) override {}
+    void setLabels(quint64, const QList<LineLabel> &, const QList<LabelRun> &, qint64, QObject *) override {}
+    void setBands(quint64, const QList<LineBand> &) override {}
+    void setActions(quint64, const QList<LineAction> &) override {}
+    [[nodiscard]] bool labelColumn(quint64) const override { return false; }
+    void setLabelColumn(quint64, bool) override {}
+    void open(const QUrl &, qint32, qint32) override {}
+    void compare(const QUrl &, const QString &, const QString &, const QStringList &) override {}
+    void openText(const QUrl &, const QString &, const QString &) override {}
+    void merge(const QUrl &, const QString &) override {}
+    void openFolder(const QUrl &, bool) override {}
+    void closeFolder(const QUrl &) override {}
+    void followMove(const QUrl &, const QUrl &) override {}
+    void watch(const QUrl &) override {}
+    void unwatch(const QUrl &) override {}
+    void decorateFiles(const QUrl &, const QList<FileDecoration> &) override {}
+    void setProblems(const QString &, const QUrl &, const QList<Problem> &) override {}
+    void clearProblems(const QString &) override {}
+    [[nodiscard]] PluginInfo pluginFor(const QUrl &) const override { return {}; }
+    [[nodiscard]] QObject *service(const QString &) const override { return nullptr; }
+    void setBadge(const QString &, const QUrl &, const QString &) override {}
+    void setContext(const QString &, const QString &) override {}
+    void showPage(const QString &) override {}
+    void registerCommand(Command &) override {}
+};
+
+qsizetype rowOf(const Transcript &transcript, const QString &kind)
+{
+    const auto &items{transcript.items()};
+    for (qsizetype row{items.size() - 1}; row >= 0; --row) {
+        if (items.at(row).kind == kind) {
+            return row;
+        }
+    }
+    return -1;
+}
+
+} // namespace
+
+class TstChat : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settings.path());
+        const QList<AgentConfig> agents{
+            AgentConfig{.name = "Stand-in", .templateId = {}, .iconUrl = {}, .executable = STANDIN, .arguments = {}, .environment = {}},
+            AgentConfig{.name = "Missing", .templateId = {}, .iconUrl = {}, .executable = "/no/such/agent", .arguments = {}, .environment = {}},
+        };
+        QSettings{}.setValue(agentsKey, agentsToJson(agents));
+    }
+
+    void talksWithAnAgent()
+    {
+        Chat chat{QUrl::fromLocalFile(m_folder.path())};
+        chat.start(0);
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(chat.agentName(), QString("Stand-in"));
+        QVERIFY(chat.canLoad());
+
+        chat.send("hi");
+        QCOMPARE(chat.state(), QString("busy"));
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        const Transcript &transcript{*chat.transcript()};
+        QCOMPARE(transcript.items().at(0).kind, QString("user"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("Hello world"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "plan")).entries.size(), 1);
+        QCOMPARE(transcript.items().at(rowOf(transcript, "tool")).status, QString("completed"));
+        // Remembered for the folder, titled by the agent.
+        QCOMPARE(chat.sessions().size(), 1);
+        QCOMPARE(chat.sessions().constFirst().toMap().value("title").toString(), QString("Greeting"));
+
+        chat.send("permission");
+        QTRY_VERIFY(rowOf(transcript, "permission") >= 0);
+        const auto permission{static_cast<qint32>(rowOf(transcript, "permission"))};
+        QCOMPARE(transcript.items().at(permission).entries.size(), 2);
+        chat.answerPermission(permission, "allow", "Allow");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("allowed: allow"));
+
+        chat.send("slow");
+        chat.cancel();
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(transcript.items().constLast().kind, QString("notice"));
+
+        chat.stop();
+        QCOMPARE(chat.state(), QString("stopped"));
+    }
+
+    void loadsAPastSession()
+    {
+        Chat chat{QUrl::fromLocalFile(m_folder.path())};
+        QCOMPARE(chat.sessions().size(), 1);
+        chat.load("s1");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        const Transcript &transcript{*chat.transcript()};
+        QCOMPARE(transcript.rowCount({}), 2);
+        QCOMPARE(transcript.items().at(0).text, QString("earlier"));
+        QCOMPARE(transcript.items().at(1).text, QString("an answer"));
+    }
+
+    void saysWhyAnAgentDidNotStart()
+    {
+        Chat chat{QUrl::fromLocalFile(m_folder.path())};
+        chat.start(1);
+        QTRY_COMPARE(chat.state(), QString("failed"));
+        QVERIFY(!chat.error().isEmpty());
+    }
+
+private:
+    FakeHost m_host;
+    QTemporaryDir m_settings;
+    QTemporaryDir m_folder;
+};
+
+QTEST_MAIN(TstChat)
+#include "tst_chat.moc"
