@@ -7,7 +7,8 @@
 // what that runs, signs in) or by itself, its status told, signed out on
 // logout — signed in while the file STANDIN_AUTH_FILE names exists. "form"
 // and "link" ask the client (A7: elicitation/create), each kind of field;
-// "media" tells the images and audio sent with it (A8).
+// "media" tells the images and audio sent with it (A8); "log" also tells
+// the MCP servers a session was given (A9).
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -449,6 +450,18 @@ int main(int argc, char *argv[])
         const QString method{message.value("method").toString()};
         const QJsonValue id{message.value("id")};
         const QJsonObject params{message.value("params").toObject()};
+        if (const QJsonArray servers(params.value("mcpServers").toArray()); !servers.isEmpty()) {
+            QStringList given;
+            for (const auto &value : servers) {
+                const QJsonObject server{value.toObject()};
+                given.append(
+                    server.value("name").toString() + " " + server.value("type").toString("stdio") + " " +
+                    server.value("command").toString() + server.value("url").toString() +
+                    (server.contains("headers") ? " " + server.value("headers")[0]["value"].toString() : QString{})
+                );
+            }
+            g_log.append("mcp: " + given.join(", "));
+        }
         if (params.contains("systemPrompt")) {
             g_log.append("system: " + params.value("systemPrompt")["content"][0]["text"].toString());
         }
@@ -457,7 +470,11 @@ int main(int argc, char *argv[])
         }
         if (method == "initialize") {
             g_elicitation = params.value("clientCapabilities")["elicitation"].toObject();
-            QJsonObject capabilities{{"loadSession", g_loads}, {"promptCapabilities", QJsonObject{{"image", true}}}};
+            QJsonObject capabilities{
+                {"loadSession", g_loads},
+                {"promptCapabilities", QJsonObject{{"image", true}}},
+                {"mcpCapabilities", QJsonObject{{"http", true}}}
+            };
             if (g_sessions) {
                 capabilities.insert(
                     "sessionCapabilities",

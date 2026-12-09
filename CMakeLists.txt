@@ -22,6 +22,8 @@ add_library(agents_core STATIC
     src/ClientFiles.cpp
     src/Elicitation.h
     src/Elicitation.cpp
+    src/McpServers.h
+    src/McpServers.cpp
     src/PromptContext.h
     src/PromptContext.cpp
     src/Registry.h
@@ -49,6 +51,7 @@ kode_add_plugin(kodeplugin_agents
         qml/AgentPage.qml
         qml/Conversation.qml
         qml/ElicitationCard.qml
+        qml/McpServersPage.qml
         qml/SettingsPage.qml
     SOURCES
         # src
@@ -64,6 +67,8 @@ kode_add_plugin(kodeplugin_agents
         src/Terminal.cpp
         src/Media.h
         src/Media.cpp
+        src/McpServerList.h
+        src/McpServerList.cpp
         src/Chats.h
         src/Chats.cpp
         src/ConfiguredAgents.h

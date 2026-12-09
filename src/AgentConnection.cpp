@@ -320,6 +320,9 @@ void AgentConnection::initialized(const QJsonObject &result)
     m_embedsContext = prompts.value(u"embeddedContext"_s).toBool();
     m_takesImages = prompts.value(u"image"_s).toBool();
     m_takesAudio = prompts.value(u"audio"_s).toBool();
+    const QJsonObject mcp{capabilities.value(u"mcpCapabilities"_s).toObject()};
+    m_takesHttpMcp = mcp.value(u"http"_s).toBool();
+    m_takesSseMcp = mcp.value(u"sse"_s).toBool();
     const QJsonObject sessions{capabilities.value(u"sessionCapabilities"_s).toObject()};
     m_canList = offers(sessions, u"list"_s);
     m_canDelete = offers(sessions, u"delete"_s);

@@ -61,6 +61,11 @@ Stage A8: images and audio in a prompt, for agents that take them — pasted
 image's thumbnail, the image under the prompt in the transcript; a large image
 scaled down first, on a worker.
 
+Stage A9: MCP servers given to the agents' sessions — Settings > Agents > MCP
+Servers: stdio (a command, arguments, environment) or http and sse (a URL,
+headers, a secret one in the Keychain), for all agents or some; one an agent
+does not take is left out with a notice.
+
 ## Building
 
 Against Kode's plugin SDK: the `KodeSdk-<version>-macos-arm64.tar.xz` of a
@@ -107,6 +112,8 @@ publishes the zip and its SHA-256 on a GitHub Release.
 - `src/SessionOptions`: config options, modes, commands, usage and a
   turn's line from the ACP's JSON (pure).
 - `src/PromptContext`: a prompt's blocks with what is attached (pure).
+- `src/McpServers`: the MCP servers as kept and as a session takes them
+  (pure); `src/McpServerList`: Settings' list and draft.
 - `src/Media`: an image or audio file read for a prompt, a large image scaled
   down (QtGui).
 - `src/Elicitation`: an agent's form — its schema's fields and the answer

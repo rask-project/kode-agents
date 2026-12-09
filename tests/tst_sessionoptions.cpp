@@ -1,4 +1,5 @@
 #include "Elicitation.h"
+#include "McpServers.h"
 #include "SessionList.h"
 #include "SessionOptions.h"
 #include "SignIn.h"
@@ -149,6 +150,47 @@ private slots:
         QCOMPARE(content->value("size").toDouble(), 1.5);
         QCOMPARE(content->value("tags").toArray(), QJsonArray{"a"});
         QVERIFY(!content->contains("note"));
+    }
+
+    void givesMcpServers()
+    {
+        const QList<McpServer> servers{
+            McpServer{
+                .name = "files",
+                .command = "/bin/files",
+                .arguments = R"(--root "my dir")",
+                .environment = {"TOKEN=1", "junk"},
+            },
+            McpServer{
+                .name = "web",
+                .type = "http",
+                .url = "https://example.com/mcp",
+                .headers = {{.name = "Authorization", .secret = true}, {.name = "X-Plain", .value = "p"}},
+            },
+            McpServer{.name = "stream", .type = "sse", .url = "https://example.com/sse"},
+            McpServer{.name = "theirs", .command = "/bin/theirs", .agents = {"Codex"}},
+        };
+        QCOMPARE(mcpServersFromJson(mcpServersToJson(servers)), servers);
+        const auto secret{[](const QString &key) {
+            return key == "mcp/web/Authorization" ? QString("Bearer s") : QString{};
+        }};
+        const SessionServers claude{sessionServers(servers, "Claude", true, false, secret)};
+        QCOMPARE(claude.servers.size(), 2);
+        QCOMPARE(claude.leftOut, QStringList{"stream"});
+        const QJsonObject files{claude.servers.at(0).toObject()};
+        QCOMPARE(files.value("args").toArray(), (QJsonArray{"--root", "my dir"}));
+        QCOMPARE(files.value("env").toArray(), (QJsonArray{QJsonObject{{"name", "TOKEN"}, {"value", "1"}}}));
+        QVERIFY(!files.contains("type"));
+        const QJsonObject web{claude.servers.at(1).toObject()};
+        QCOMPARE(web.value("type").toString(), QString("http"));
+        QCOMPARE(web.value("headers")[0]["value"].toString(), QString("Bearer s"));
+        QCOMPARE(web.value("headers")[1]["value"].toString(), QString("p"));
+        // Neither http nor sse; one for another agent.
+        const SessionServers codex{sessionServers(servers, "Codex", false, false, secret)};
+        QCOMPARE(codex.servers.size(), 2);
+        QCOMPARE(codex.leftOut, (QStringList{"web", "stream"}));
+        // A secret header kept out of the setting.
+        QVERIFY(!mcpServersToJson(servers).contains("Bearer"));
     }
 
     void signsInOnAHost()

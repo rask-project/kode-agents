@@ -24,6 +24,8 @@ ColumnLayout {
     readonly property var entry: AgentRegistry.agents >= 0 ? AgentRegistry.templateOf(ConfiguredAgents.templateId) : ({})
     readonly property real fieldWidth: Math.max(220, page.width * 0.55)
     readonly property bool dark: Application.styleHints.colorScheme === Qt.ColorScheme.Dark
+    // 0: the agents; 1: the MCP servers given to them (A9).
+    property int section: 0
 
     // Kode's settings page gives the height to a page that fills it.
     Layout.fillHeight: true
@@ -56,8 +58,25 @@ ColumnLayout {
         }
     }
 
+    SegmentedControl {
+        Layout.alignment: Qt.AlignHCenter
+        segments: [qsTr("Agents"), qsTr("MCP Servers")]
+        currentIndex: page.section
+        onActivated: index => page.section = index
+    }
+
+    // The MCP servers' page, made while shown.
+    Loader {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        active: page.section === 1
+        visible: active
+        source: "McpServersPage.qml"
+    }
+
     FormGroup {
         Layout.fillWidth: true
+        visible: page.section === 0
 
         FormRow {
             label: qsTr("Review the agents' edits")
@@ -73,6 +92,7 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
+        visible: page.section === 0
         spacing: 10
 
         FormGroup {
@@ -104,6 +124,7 @@ ColumnLayout {
 
     // The agents configured, as a FormGroup that fills the height left.
     Rectangle {
+        visible: page.section === 0
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.minimumHeight: 120
@@ -156,7 +177,7 @@ ColumnLayout {
 
     // The agent being added or edited: kept by Save, dropped by Cancel.
     FormGroup {
-        visible: ConfiguredAgents.editing
+        visible: page.section === 0 && ConfiguredAgents.editing
 
         FormRow {
             label: qsTr("Template")

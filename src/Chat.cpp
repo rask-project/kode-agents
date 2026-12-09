@@ -3,6 +3,7 @@
 #include "AgentConfig.h"
 #include "ClientFiles.h"
 #include "Elicitation.h"
+#include "McpServers.h"
 #include "Media.h"
 #include "SessionList.h"
 #include "SessionOptions.h"
@@ -11,6 +12,7 @@
 #include <Kode/Sdk/DocumentRef.h>
 #include <Kode/Sdk/Files.h>
 #include <Kode/Sdk/JsonRpc.h>
+#include <Kode/Sdk/Secrets.h>
 #include <Kode/Sdk/ViewRef.h>
 #include <Kode/Sdk/Workspace.h>
 
@@ -262,7 +264,18 @@ void Chat::openSession()
     m_connection->opening(this, true);
     const QString method{openingMethod()};
     const bool past{method != u"session/new"_s};
-    QJsonObject params{{u"cwd"_s, cwd()}, {u"mcpServers"_s, QJsonArray{}}};
+    const SessionServers servers{sessionServers(
+        mcpServersFromJson(QSettings{}.value(QString::fromLatin1(mcpServersKey)).toString()),
+        agentName(),
+        m_connection->takesHttpMcp(),
+        m_connection->takesSseMcp(),
+        [](const QString &key) { return sdk::Secrets::read(u"agents"_s, key).value_or(QString{}); }
+    )};
+    if (!servers.leftOut.isEmpty()) {
+        m_transcript.addNotice(tr("%1 does not take MCP servers over http or sse: %2 left out.")
+                                   .arg(agentName(), servers.leftOut.join(u", "_s)));
+    }
+    QJsonObject params{{u"cwd"_s, cwd()}, {u"mcpServers"_s, servers.servers}};
     if (const QString instructions{m_connection->agent().instructions};
         m_connection->takesSystemPrompt() && !instructions.isEmpty()) {
         params.insert(u"systemPrompt"_s, systemPrompt(instructions));

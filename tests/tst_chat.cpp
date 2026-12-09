@@ -1,6 +1,7 @@
 #include "AgentConfig.h"
 #include "Chat.h"
 #include "ChatTabs.h"
+#include "McpServers.h"
 #include "SessionOptions.h"
 #include "SignIn.h"
 
@@ -588,6 +589,38 @@ private slots:
         tabs.stopBrowsing();
         QCOMPARE(tabs.browsing(), -1);
         QCOMPARE(session(tabs, "s1").value("title").toString(), QString("A very lon"));
+    }
+
+    void givesMcpServers()
+    {
+        QList<McpServer> servers{
+            McpServer{.name = "files", .command = "/bin/files", .arguments = "--root ."},
+            McpServer{
+                .name = "web",
+                .type = "http",
+                .url = "https://example.com/mcp",
+                .headers = {{.name = "X-Key", .value = "k"}}
+            },
+            McpServer{.name = "stream", .type = "sse", .url = "https://example.com/sse"},
+            McpServer{.name = "theirs", .command = "/bin/theirs", .agents = {"Nobody"}},
+        };
+        QSettings{}.setValue(mcpServersKey, mcpServersToJson(servers));
+        ChatTabs tabs{QUrl::fromLocalFile(m_listerFolder.path())};
+        tabs.browse(2);
+        QTRY_COMPARE(tabs.browsingState(), QString("ready"));
+        tabs.open(2);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        const Transcript &transcript{*chat.transcript()};
+        // sse where the agent takes http alone: left out, told.
+        QVERIFY(transcript.items().at(rowOf(transcript, "notice")).text.contains("stream left out"));
+        chat.send("log");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QVERIFY(transcript.items()
+                    .at(rowOf(transcript, "agent"))
+                    .text.contains("mcp: files stdio /bin/files, web http https://example.com/mcp k"));
+        QSettings{}.remove(mcpServersKey);
+        tabs.close(0);
     }
 
     void resumesWhereItCannotLoad()

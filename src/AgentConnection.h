@@ -63,6 +63,9 @@ public:
     // It takes images and audio in a prompt (promptCapabilities.image, .audio: A8).
     [[nodiscard]] bool takesImages() const noexcept { return m_takesImages; }
     [[nodiscard]] bool takesAudio() const noexcept { return m_takesAudio; }
+    // It takes MCP servers over http, sse (mcpCapabilities: A9); stdio ones always.
+    [[nodiscard]] bool takesHttpMcp() const noexcept { return m_takesHttpMcp; }
+    [[nodiscard]] bool takesSseMcp() const noexcept { return m_takesSseMcp; }
     // The ways the agent offers to sign in: each {id, name, description, terminal, args, env}.
     [[nodiscard]] QVariantList authMethods() const { return m_authMethods; }
     // auth/status's state (A6), empty while the agent does not tell it, and the account in use.
@@ -139,6 +142,8 @@ private:
     bool m_embedsContext{false};
     bool m_takesImages{false};
     bool m_takesAudio{false};
+    bool m_takesHttpMcp{false};
+    bool m_takesSseMcp{false};
 };
 
 } // namespace kode::plugins::agents
