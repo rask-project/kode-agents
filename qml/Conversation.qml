@@ -648,10 +648,16 @@ Item {
                             required property string modelData
                             required property int index
 
+                            readonly property bool inView: chip.index === 0 && conversation.chat.viewAttached
+
                             width: Math.min(chipRow.implicitWidth + 12, composerColumn.width)
                             height: 20
                             radius: 5
                             color: Qt.alpha(SystemColors.label, 0.08)
+
+                            HelpTag {
+                                text: chip.inView ? qsTr("The document in view: the agent is told of it and reads it if it needs to") : chip.modelData
+                            }
 
                             RowLayout {
                                 id: chipRow
@@ -662,7 +668,7 @@ Item {
                                 spacing: 4
 
                                 IconImage {
-                                    name: chip.modelData.startsWith(qsTr("Problems")) ? "exclamationmark.triangle" : "doc.text"
+                                    name: chip.inView ? "eye" : chip.modelData.startsWith(qsTr("Problems")) ? "exclamationmark.triangle" : "doc.text"
                                     sourceSize.width: 10
                                     sourceSize.height: 10
                                     color: SystemColors.secondaryLabel

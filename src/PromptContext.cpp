@@ -51,6 +51,8 @@ blockOf(const Attachment &attachment, bool embedded, const std::function<QString
         return textBlock(u"%1, lines %2:\n```\n%3\n```"_s.arg(QUrl{uri}.path(), lines(attachment), attachment.text));
     case Attachment::Kind::Problems:
         return textBlock(u"Problems in %1:\n%2"_s.arg(QUrl{uri}.path(), attachment.text));
+    case Attachment::Kind::InView:
+        return {{u"type"_s, u"resource_link"_s}, {u"uri"_s, uri}, {u"name"_s, attachment.name}};
     }
     return {};
 }
@@ -69,6 +71,7 @@ QString attachmentLabel(const Attachment &attachment)
 {
     switch (attachment.kind) {
     case Attachment::Kind::Document:
+    case Attachment::Kind::InView:
         return attachment.name;
     case Attachment::Kind::Selection:
         return attachment.name + u":"_s + lines(attachment);

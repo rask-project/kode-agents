@@ -60,6 +60,12 @@ private slots:
         QCOMPARE(embedded.at(2)["resource"]["uri"].toString(), QString("file:///p/Main.qml#L3-L4"));
         QCOMPARE(embedded.at(3)["text"].toString(), QString("Problems in /home/me/main.cpp:\n1:1 error: x"));
 
+        // The document in view: a link even where context is embedded.
+        const QJsonArray view(
+            promptBlocks("x", {{.url = here, .name = "Main.qml", .kind = Attachment::Kind::InView}}, true, text)
+        );
+        QCOMPARE(view.at(1)["type"].toString(), QString("resource_link"));
+
         // Without embedded context: a link, and the selection as text.
         const QJsonArray plain(promptBlocks("fix", attached, false, text));
         QCOMPARE(plain.at(1)["type"].toString(), QString("resource_link"));

@@ -8,9 +8,11 @@
 
 #include <QElapsedTimer>
 #include <QObject>
+
 #include <QUrl>
 #include <QVariant>
 #include <QtQmlIntegration/qqmlintegration.h>
+#include <optional>
 
 #include <QPointer>
 
@@ -62,6 +64,8 @@ class Chat : public QObject
     Q_PROPERTY(QString usage READ usage NOTIFY usageChanged)
     // What the next prompt sends along, by label.
     Q_PROPERTY(QStringList attachments READ attachments NOTIFY attachmentsChanged)
+    // The first of them is the document in view, sent along unless removed.
+    Q_PROPERTY(bool viewAttached READ viewAttached NOTIFY attachmentsChanged)
 public:
     // A session of `connection`'s agent in `folder`: `loadId`'s, else a new one.
     Chat(AgentConnection &connection, QUrl folder, QString loadId, QObject *parent = nullptr);
@@ -82,6 +86,7 @@ public:
     [[nodiscard]] QVariantList commands() const { return m_commands; }
     [[nodiscard]] QString usage() const { return m_usage; }
     [[nodiscard]] QStringList attachments() const;
+    [[nodiscard]] bool viewAttached() const { return inView().has_value(); }
     [[nodiscard]] const AgentConnection *connection() const { return m_connection; }
     [[nodiscard]] QString sessionId() const { return m_sessionId; }
 
@@ -131,6 +136,9 @@ private:
     void setOptions(QVariantList options);
     void setState(const QString &state, const QString &error = {});
     void setTitle(const QString &title);
+    // The document in view, unless removed or attached already.
+    [[nodiscard]] std::optional<Attachment> inView() const;
+    [[nodiscard]] QList<Attachment> allAttachments() const;
     void remember();
     // A file the agent writes, until it is made or refused.
     struct PendingWrite {
@@ -160,6 +168,8 @@ private:
     QVariantList m_options;
     QVariantList m_commands;
     QList<Attachment> m_attachments;
+    // The document in view the user removed, until another is in view.
+    QUrl m_viewRemoved;
     QList<PendingWrite> m_writes;
     QUrl m_folder;
     QString m_state;

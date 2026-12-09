@@ -134,6 +134,12 @@ Chat::Chat(AgentConnection &connection, QUrl folder, QString loadId, QObject *pa
 {
     connect(&m_transcript, &Transcript::titleChanged, this, [this]() { setTitle(m_transcript.title()); });
     connect(&connection, &AgentConnection::stateChanged, this, &Chat::connectionChanged);
+    if (const sdk::Workspace *const workspace{sdk::Workspace::shared()}; workspace != nullptr) {
+        connect(workspace, &sdk::Workspace::activeDocumentChanged, this, [this]() {
+            m_viewRemoved.clear();
+            emit attachmentsChanged();
+        });
+    }
     // After the tab is made: its state changes are seen.
     QMetaObject::invokeMethod(this, &Chat::connectionChanged, Qt::QueuedConnection);
 }
@@ -269,7 +275,7 @@ void Chat::send(const QString &text)
     }};
     const QJsonObject params{
         {u"sessionId"_s, m_sessionId},
-        {u"prompt"_s, promptBlocks(text, m_attachments, m_connection->embedsContext(), documentText)},
+        {u"prompt"_s, promptBlocks(text, allAttachments(), m_connection->embedsContext(), documentText)},
     };
     m_attachments.clear();
     emit attachmentsChanged();
@@ -290,10 +296,33 @@ void Chat::send(const QString &text)
     });
 }
 
+std::optional<Attachment> Chat::inView() const
+{
+    const sdk::Workspace *const workspace{sdk::Workspace::shared()};
+    const sdk::DocumentRef *const document{workspace == nullptr ? nullptr : workspace->activeDocument()};
+    if (document == nullptr || document->url().isEmpty() || document->url() == m_viewRemoved ||
+        std::ranges::any_of(m_attachments, [document](const Attachment &attachment) {
+            return attachment.kind == Attachment::Kind::Document && attachment.url == document->url();
+        })) {
+        return std::nullopt;
+    }
+    return Attachment{.url = document->url(), .name = document->name(), .kind = Attachment::Kind::InView};
+}
+
+QList<Attachment> Chat::allAttachments() const
+{
+    QList<Attachment> all;
+    if (std::optional<Attachment> view{inView()}) {
+        all.append(*std::move(view));
+    }
+    all += m_attachments;
+    return all;
+}
+
 QStringList Chat::attachments() const
 {
     QStringList labels;
-    std::ranges::transform(m_attachments, std::back_inserter(labels), attachmentLabel);
+    std::ranges::transform(allAttachments(), std::back_inserter(labels), attachmentLabel);
     return labels;
 }
 
@@ -333,6 +362,14 @@ void Chat::attach(const QString &kind)
 
 void Chat::removeAttachment(qint32 index)
 {
+    if (const std::optional<Attachment> view{inView()}; view) {
+        if (index == 0) {
+            m_viewRemoved = view->url;
+            emit attachmentsChanged();
+            return;
+        }
+        --index;
+    }
     if (index < 0 || index >= m_attachments.size()) {
         return;
     }

@@ -12,10 +12,12 @@ namespace kode::plugins::agents
 
 // Something of the editor's sent along with a prompt, read when attached.
 struct Attachment {
+    // InView: the document in view, always a link (the agent reads it if it needs it).
     enum class Kind : quint8 {
         Document,
         Selection,
-        Problems
+        Problems,
+        InView
     };
 
     QUrl url;
