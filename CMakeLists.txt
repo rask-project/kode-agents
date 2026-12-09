@@ -24,8 +24,12 @@ add_library(agents_core STATIC
     src/PromptContext.cpp
     src/Registry.h
     src/Registry.cpp
+    src/SessionList.h
+    src/SessionList.cpp
     src/SessionOptions.h
     src/SessionOptions.cpp
+    src/SignIn.h
+    src/SignIn.cpp
     src/Transcript.h
     src/Transcript.cpp
 )

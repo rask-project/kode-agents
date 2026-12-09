@@ -1,15 +1,35 @@
-// A stand-in ACP agent for tst_chat (docs/AGENTS.md, A5): JSON-RPC a line at a
+// A stand-in ACP agent for tst_chat (docs/AGENTS.md, A2–A5): JSON-RPC a line at a
 // time on stdio. A prompt "permission" asks for one, "slow" waits for the
-// cancel, any other streams a message, a plan and a tool call.
+// cancel, any other streams a message, a plan and a tool call. With
+// --sessions it lists, resumes, deletes, closes and titles sessions and takes
+// a system prompt (--no-load: it resumes but does not load); "log" tells what
+// it was asked. With --auth it asks to sign in (A6): in a terminal (--login,
+// what that runs, signs in) or by itself, its status told, signed out on
+// logout — signed in while the file STANDIN_AUTH_FILE names exists.
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <algorithm>
 #include <iostream>
 #include <string>
+#include <vector>
 
 namespace
 {
+
+bool g_sessions{false};
+bool g_loads{true};
+bool g_auth{false};
+// The session the prompt being answered is in.
+QString g_session{"s1"};
+// --sessions: the sessions it lists, newest first, and what it was asked.
+QJsonArray g_listed{
+    QJsonObject{{"sessionId", "past-a"}, {"title", "Alpha"}, {"updatedAt", "2026-01-02T10:00:00Z"}},
+    QJsonObject{{"sessionId", "past-b"}, {"title", "Beta"}, {"updatedAt", "2026-01-01T10:00:00Z"}},
+};
+QStringList g_log;
 
 void send(const QJsonObject &message)
 {
@@ -20,7 +40,7 @@ void send(const QJsonObject &message)
 
 void update(const QJsonObject &content)
 {
-    send({{"method", "session/update"}, {"params", QJsonObject{{"sessionId", "s1"}, {"update", content}}}});
+    send({{"method", "session/update"}, {"params", QJsonObject{{"sessionId", g_session}, {"update", content}}}});
 }
 
 void say(const QString &kind, const QString &text)
@@ -70,11 +90,113 @@ QJsonObject next()
     return QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
 }
 
+qsizetype listedAt(const QString &id)
+{
+    for (qsizetype at{0}; at < g_listed.size(); ++at) {
+        if (g_listed.at(at)["sessionId"].toString() == id) {
+            return at;
+        }
+    }
+    return -1;
+}
+
+// session/list two at a time, session/delete, session/close, session/resume, session/set_title
+// (kept to 10 characters); false: not one of them.
+bool sessions(const QJsonValue &id, const QString &method, const QJsonObject &params)
+{
+    const QString session{params.value("sessionId").toString()};
+    if (method == "session/list") {
+        const qsizetype from{params.value("cursor").toString().toLongLong()};
+        QJsonObject result{{"sessions", QJsonArray{}}};
+        QJsonArray page;
+        for (qsizetype at{from}; at < std::min(from + 2, g_listed.size()); ++at) {
+            QJsonObject listed{g_listed.at(at).toObject()};
+            listed.insert("cwd", params.value("cwd"));
+            page.append(listed);
+        }
+        result.insert("sessions", page);
+        if (from + 2 < g_listed.size()) {
+            result.insert("nextCursor", QString::number(from + 2));
+        }
+        send({{"id", id}, {"result", result}});
+    } else if (method == "session/delete") {
+        g_listed.removeAt(listedAt(session));
+        g_log.append("deleted " + session);
+        send({{"id", id}, {"result", QJsonObject{}}});
+    } else if (method == "session/close") {
+        g_log.append("closed " + session);
+        send({{"id", id}, {"result", QJsonObject{}}});
+    } else if (method == "session/resume") {
+        g_log.append("resumed " + session);
+        send({{"id", id}, {"result", QJsonObject{}}});
+    } else if (method == "session/set_title") {
+        const QString title{params.value("title").toString().trimmed().left(10)};
+        QJsonObject listed{g_listed.at(listedAt(session)).toObject()};
+        listed.insert("title", title);
+        g_listed.replace(listedAt(session), listed);
+        send({{"id", id}, {"result", QJsonObject{{"title", title}}}});
+    } else {
+        return false;
+    }
+    return true;
+}
+
+bool signedIn()
+{
+    return QFile::exists(qEnvironmentVariable("STANDIN_AUTH_FILE"));
+}
+
+QJsonObject authStatus()
+{
+    if (!signedIn()) {
+        return {{"state", "unauthenticated"}};
+    }
+    return {
+        {"state", "authenticated"},
+        {"accounts",
+         QJsonArray{
+             QJsonObject{{"label", "Old key"}, {"active", false}},
+             QJsonObject{{"label", "Stand-in Pro"}, {"email", "me@example.com"}, {"active", true}},
+         }},
+    };
+}
+
+void setSignedIn(bool in)
+{
+    QFile file{qEnvironmentVariable("STANDIN_AUTH_FILE")};
+    if (in) {
+        static_cast<void>(file.open(QIODevice::WriteOnly));
+    } else {
+        file.remove();
+    }
+    send({{"method", "auth/status_update"}, {"params", authStatus()}});
+}
+
+// --auth: auth/status, authenticate, logout, and session/new refused while signed out; false:
+// not one of them.
+bool auth(const QJsonValue &id, const QString &method)
+{
+    if (method == "auth/status") {
+        send({{"id", id}, {"result", authStatus()}});
+    } else if (method == "authenticate") {
+        setSignedIn(true);
+        send({{"id", id}, {"result", QJsonObject{}}});
+    } else if (method == "logout") {
+        setSignedIn(false);
+        send({{"id", id}, {"result", QJsonObject{}}});
+    } else if (method == "session/new" && !signedIn()) {
+        send({{"id", id}, {"error", QJsonObject{{"code", -32000}, {"message", "Sign in first."}}}});
+    } else {
+        return false;
+    }
+    return true;
+}
+
 // A request to the client, its answer.
 QJsonObject ask(qint32 id, const QString &method, const QJsonObject &params)
 {
     QJsonObject withSession{params};
-    withSession.insert("sessionId", "s1");
+    withSession.insert("sessionId", g_session);
     send({{"id", id}, {"method", method}, {"params", withSession}});
     QJsonObject answer{next()};
     while (answer.value("id").toInt() != id || answer.contains("method")) {
@@ -131,13 +253,15 @@ bool client(const QString &text)
 void prompt(const QJsonValue &id, const QString &text)
 {
     if (client(text)) {
+    } else if (text == "log") {
+        say("agent_message_chunk", g_log.join("; "));
     } else if (text == "permission") {
         send(
             {{"id", 100},
              {"method", "session/request_permission"},
              {"params",
               QJsonObject{
-                  {"sessionId", "s1"},
+                  {"sessionId", g_session},
                   {"toolCall",
                    QJsonObject{
                        {"toolCallId", "t2"},
@@ -189,24 +313,70 @@ void prompt(const QJsonValue &id, const QString &text)
 
 } // namespace
 
-int main()
+int main(int argc, char *argv[])
 {
+    const std::vector<std::string> arguments(argv + 1, argv + argc);
+    g_sessions = std::ranges::contains(arguments, "--sessions");
+    g_loads = !std::ranges::contains(arguments, "--no-load");
+    g_auth = std::ranges::contains(arguments, "--auth");
+    if (std::ranges::contains(arguments, "--login")) {
+        QFile file{qEnvironmentVariable("STANDIN_AUTH_FILE")};
+        std::cout << "signed in with " << qEnvironmentVariable("STANDIN_HOW").toStdString() << '\n';
+        return file.open(QIODevice::WriteOnly) ? 0 : 1;
+    }
     for (;;) {
         const QJsonObject message{next()};
         const QString method{message.value("method").toString()};
         const QJsonValue id{message.value("id")};
         const QJsonObject params{message.value("params").toObject()};
+        if (params.contains("systemPrompt")) {
+            g_log.append("system: " + params.value("systemPrompt")["content"][0]["text"].toString());
+        }
+        if ((g_sessions && sessions(id, method, params)) || (g_auth && auth(id, method))) {
+            continue;
+        }
         if (method == "initialize") {
+            QJsonObject capabilities{{"loadSession", g_loads}};
+            if (g_sessions) {
+                capabilities.insert(
+                    "sessionCapabilities",
+                    QJsonObject{
+                        {"list", QJsonObject{}},
+                        {"delete", QJsonObject{}},
+                        {"resume", QJsonObject{}},
+                        {"close", QJsonObject{}},
+                        {"title", QJsonObject{}},
+                        {"systemPrompt", QJsonObject{}},
+                    }
+                );
+            }
+            QJsonArray methods;
+            if (g_auth) {
+                capabilities.insert("auth", QJsonObject{{"status", QJsonObject{}}, {"logout", QJsonObject{}}});
+                methods = QJsonArray{
+                    QJsonObject{
+                        {"id", "login"},
+                        {"name", "Log In"},
+                        {"type", "terminal"},
+                        {"args", QJsonArray{"--login"}},
+                        {"env", QJsonObject{{"STANDIN_HOW", "a terminal"}}},
+                    },
+                    QJsonObject{{"id", "key"}, {"name", "Key"}, {"description", "A key it has"}},
+                };
+            }
             send(
                 {{"id", id},
                  {"result",
                   QJsonObject{
                       {"protocolVersion", params.value("protocolVersion")},
-                      {"agentCapabilities", QJsonObject{{"loadSession", true}}},
-                      {"authMethods", QJsonArray{}},
+                      {"agentCapabilities", capabilities},
+                      {"authMethods", methods},
                   }}}
             );
         } else if (method == "session/new") {
+            if (g_sessions && listedAt("s1") < 0) {
+                g_listed.prepend(QJsonObject{{"sessionId", "s1"}, {"updatedAt", "2026-01-03T10:00:00Z"}});
+            }
             send(
                 {{"id", id},
                  {"result",
@@ -245,10 +415,15 @@ int main()
         } else if (method == "session/set_mode") {
             send({{"id", id}, {"result", QJsonObject{}}});
         } else if (method == "session/load") {
+            g_session = params.value("sessionId").toString();
+            if (g_sessions) {
+                g_log.append("loaded " + g_session);
+            }
             say("user_message_chunk", "earlier");
             say("agent_message_chunk", "an answer");
             send({{"id", id}, {"result", QJsonObject{}}});
         } else if (method == "session/prompt") {
+            g_session = params.value("sessionId").toString();
             prompt(id, params.value("prompt").toArray().at(0)["text"].toString());
         }
     }

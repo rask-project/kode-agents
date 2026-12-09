@@ -1,6 +1,7 @@
 #include "ClientFiles.h"
 
 #include <QByteArray>
+#include <QDir>
 
 #include <algorithm>
 
@@ -30,6 +31,14 @@ qint64 startOf(const QList<qint64> &starts, qint64 line)
 }
 
 } // namespace
+
+QString folderPath(const QUrl &folder)
+{
+    if (folder.isEmpty()) {
+        return QDir::homePath();
+    }
+    return folder.isLocalFile() ? folder.toLocalFile() : folder.path();
+}
 
 QUrl fileUrl(const QUrl &folder, const QString &path)
 {

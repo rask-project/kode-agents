@@ -2,6 +2,7 @@
 #include "Chat.h"
 #include "ChatTabs.h"
 #include "SessionOptions.h"
+#include "SignIn.h"
 
 #include <Kode/Sdk/Host.h>
 #include <Kode/Sdk/Process.h>
@@ -39,6 +40,11 @@ public:
                 process.runFinished(-1, m_process.errorString());
             }
         });
+        QProcessEnvironment environment{QProcessEnvironment::systemEnvironment()};
+        for (const auto &[name, value] : process.environment().asKeyValueRange()) {
+            environment.insert(name, value.toString());
+        }
+        m_process.setProcessEnvironment(environment);
         m_process.start(process.program(), process.arguments());
     }
     ~LocalRun() override
@@ -170,7 +176,8 @@ private slots:
                 .iconUrl = {},
                 .executable = STANDIN,
                 .arguments = {},
-                .environment = {}
+                .environment = {},
+                .instructions = {}
             },
             AgentConfig{
                 .name = "Missing",
@@ -178,7 +185,35 @@ private slots:
                 .iconUrl = {},
                 .executable = "/no/such/agent",
                 .arguments = {},
-                .environment = {}
+                .environment = {},
+                .instructions = {}
+            },
+            AgentConfig{
+                .name = "Lister",
+                .templateId = {},
+                .iconUrl = {},
+                .executable = STANDIN,
+                .arguments = "--sessions",
+                .environment = {},
+                .instructions = "Be brief"
+            },
+            AgentConfig{
+                .name = "Resumer",
+                .templateId = {},
+                .iconUrl = {},
+                .executable = STANDIN,
+                .arguments = "--sessions --no-load",
+                .environment = {},
+                .instructions = {}
+            },
+            AgentConfig{
+                .name = "Guarded",
+                .templateId = {},
+                .iconUrl = {},
+                .executable = STANDIN,
+                .arguments = "--auth",
+                .environment = {"STANDIN_AUTH_FILE=" + authFile()},
+                .instructions = {}
             },
         };
         QSettings{}.setValue(agentsKey, agentsToJson(agents));
@@ -338,7 +373,177 @@ private slots:
         QVERIFY(!tabs.currentChat()->error().isEmpty());
     }
 
+    // docs/AGENTS.md, A5.
+    void managesTheAgentsSessions()
+    {
+        const auto session{[](const ChatTabs &tabs, const QString &id) {
+            const QVariantList sessions(tabs.sessions());
+            const auto found{std::ranges::find_if(sessions, [&id](const QVariant &value) {
+                return value.toMap().value("id").toString() == id;
+            })};
+            return found == sessions.end() ? QVariantMap{} : found->toMap();
+        }};
+        const auto lastAgentText{[](const Chat &chat) {
+            const Transcript &transcript{*const_cast<Chat &>(chat).transcript()};
+            return transcript.items().at(rowOf(transcript, "agent")).text;
+        }};
+        ChatTabs tabs{QUrl::fromLocalFile(m_listerFolder.path())};
+        // An agent that does not list: the plugin's own sessions alone, none here.
+        tabs.browse(0);
+        QTRY_COMPARE(tabs.browsingState(), QString("ready"));
+        QVERIFY(tabs.agentSessions().isEmpty());
+        tabs.browse(1);
+        QTRY_COMPARE(tabs.browsingState(), QString("failed"));
+        QVERIFY(!tabs.browsingError().isEmpty());
+
+        // Picked: started and its sessions listed (two pages), nothing opened yet.
+        tabs.browse(2);
+        QCOMPARE(tabs.browsingName(), QString("Lister"));
+        QTRY_COMPARE(tabs.browsingState(), QString("ready"));
+        QCOMPARE(tabs.rowCount({}), 0);
+        QCOMPARE(tabs.agentSessions().size(), 2);
+        QCOMPARE(session(tabs, "past-b").value("title").toString(), QString("Beta"));
+        QCOMPARE(session(tabs, "past-a").value("title").toString(), QString("Alpha"));
+        QVERIFY(session(tabs, "past-a").value("listed").toBool());
+        QVERIFY(session(tabs, "past-a").value("deletable").toBool());
+        // A new one: in a tab, on the agent already started.
+        tabs.open(2);
+        QCOMPARE(tabs.browsing(), -1);
+        QCOMPARE(tabs.current(), 0);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("ready"));
+
+        chat.send("log");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(lastAgentText(chat), QString("system: Be brief"));
+
+        // Renamed on the agent, as it stored it; the agent's own title no longer replaces it.
+        chat.rename("  A very long title ");
+        QTRY_COMPARE(chat.title(), QString("A very lon"));
+        chat.send("hi");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(chat.title(), QString("A very lon"));
+        tabs.browse(2);
+        QTRY_COMPARE(tabs.browsingState(), QString("ready"));
+        QCOMPARE(tabs.agentSessions().constFirst().toMap().value("id").toString(), QString("s1"));
+        QCOMPARE(session(tabs, "s1").value("title").toString(), QString("A very lon"));
+        QVERIFY(session(tabs, "s1").value("named").toBool());
+
+        // Loaded, with its history, though the agent resumes too.
+        tabs.load("past-a");
+        QCOMPARE(tabs.current(), 1);
+        Chat &loaded{*tabs.currentChat()};
+        QTRY_COMPARE(loaded.state(), QString("ready"));
+        QCOMPARE(loaded.title(), QString("Alpha"));
+        QCOMPARE(loaded.transcript()->rowCount({}), 2);
+        QCOMPARE(loaded.transcript()->items().at(0).text, QString("earlier"));
+
+        // Deleted on the agent.
+        tabs.remove("past-b");
+        QTRY_VERIFY(session(tabs, "past-b").isEmpty());
+
+        // Closed on the agent; its process stays for the other tab.
+        tabs.close(1);
+        chat.send("log");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(
+            lastAgentText(chat),
+            QString("system: Be brief; system: Be brief; loaded past-a; deleted past-b; closed past-a")
+        );
+
+        // Off the list, though the agent still lists it.
+        tabs.forget("past-a");
+        QVERIFY(session(tabs, "past-a").isEmpty());
+        tabs.browse(2);
+        QTRY_COMPARE(tabs.browsingState(), QString("ready"));
+        QVERIFY(session(tabs, "past-a").isEmpty());
+        tabs.stopBrowsing();
+        QCOMPARE(tabs.browsing(), -1);
+        QCOMPARE(session(tabs, "s1").value("title").toString(), QString("A very lon"));
+    }
+
+    void resumesWhereItCannotLoad()
+    {
+        ChatTabs tabs{QUrl::fromLocalFile(m_listerFolder.path())};
+        tabs.browse(3);
+        QTRY_COMPARE(tabs.browsingState(), QString("ready"));
+        tabs.load("past-b");
+        Chat &resumed{*tabs.currentChat()};
+        QTRY_COMPARE(resumed.state(), QString("ready"));
+        QCOMPARE(resumed.transcript()->rowCount({}), 1);
+        QVERIFY(resumed.transcript()->items().at(0).text.startsWith("Resumed"));
+        resumed.send("log");
+        QTRY_COMPARE(resumed.state(), QString("ready"));
+        QCOMPARE(
+            resumed.transcript()->items().at(rowOf(*resumed.transcript(), "agent")).text,
+            QString("resumed past-b")
+        );
+    }
+
+    // docs/AGENTS.md, A6.
+    void signsIn()
+    {
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.browse(4);
+        QTRY_COMPARE(tabs.browsingAuthState(), QString("unauthenticated"));
+        QCOMPARE(tabs.browsingSignInMethods().size(), 2);
+        QVERIFY(tabs.browsingSignInMethods().at(0).toMap().value("terminal").toBool());
+        QVERIFY(!tabs.browsingCanSignOut());
+
+        // A session asks first; signed in the agent's way, it opens.
+        tabs.open(4);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("authenticate"));
+        chat.authenticate("key");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+
+        tabs.browse(4);
+        QTRY_COMPARE(tabs.browsingAuthState(), QString("authenticated"));
+        QCOMPARE(tabs.browsingAccount(), QString("Stand-in Pro · me@example.com"));
+        QVERIFY(tabs.browsingCanSignOut());
+        tabs.signOut();
+        QTRY_COMPARE(tabs.browsingAuthState(), QString("unauthenticated"));
+        QVERIFY(!QFile::exists(authFile()));
+    }
+
+    // The script a terminal runs for a sign-in: the agent's program with the method's arguments
+    // and environment, in the folder.
+    void runsATerminalSignIn()
+    {
+        const QString script{signInScript(TerminalCommand{
+            .folder = m_folder.path(),
+            .destination = {},
+            .port = {},
+            .program = STANDIN,
+            .arguments = {"--auth", "--login"},
+            .environment = {{"STANDIN_AUTH_FILE", authFile()}, {"STANDIN_HOW", "it's a terminal"}},
+            .title = "Sign in",
+            .doneText = "Done",
+        })};
+        QTemporaryDir scripts;
+        const QString path{scripts.filePath("sign-in.command")};
+        QFile file{path};
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(script.toUtf8());
+        file.close();
+        QProcess sh;
+        sh.setEnvironment(QProcess::systemEnvironment() << "TERM=dumb");
+        sh.start("/bin/sh", {path});
+        QVERIFY(sh.waitForFinished(5000));
+        QCOMPARE(sh.exitCode(), 0);
+        const QString output{QString::fromUtf8(sh.readAllStandardOutput())};
+        QVERIFY2(output.contains("signed in with it's a terminal"), qPrintable(output));
+        QVERIFY(output.contains("Done"));
+        QVERIFY(QFile::exists(authFile()));
+        // It removed itself.
+        QVERIFY(!QFile::exists(path));
+        QFile::remove(authFile());
+    }
+
 private:
+    [[nodiscard]] QString authFile() const { return m_settings.filePath("signed-in"); }
+
+    QTemporaryDir m_listerFolder;
     FakeHost m_host;
     QTemporaryDir m_settings;
     QTemporaryDir m_folder;

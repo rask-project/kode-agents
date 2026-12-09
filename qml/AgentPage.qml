@@ -7,14 +7,18 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 
 import Rask.Controls
+import Rask.Dialogs
 import Rask.Platform
 
 import KodePlugins.Agents
 
-// The Agent page (docs/AGENTS.md, stage A2), a panel page: the window's
+// The Agent page (docs/AGENTS.md, stages A2, A5), a panel page: the window's
 // folder's sessions as tabs, any agent in each, several of one agent sharing
-// its process; + (or no tab) shows the agents configured — a click opens a
-// session with one — and the folder's recent sessions.
+// its process (a double click on a tab renames it); + (or no tab) shows the
+// agents configured — a click starts one and shows its past sessions in the
+// folder (its own where it lists them) and New Session: a tab opens once one
+// is chosen; × deletes a session on the agent (confirmed) where it can, else
+// takes it off the list (the agent keeps it).
 Item {
     id: page
 
@@ -22,6 +26,65 @@ Item {
     property url folder
 
     readonly property ChatTabs tabs: Chats.at(page.folder)
+
+    Component.onDestruction: page.tabs.stopBrowsing()
+
+    // A past session's ×: deleted on its agent once confirmed, else off the list.
+    function removeSession(session) {
+        if (!session.deletable) {
+            page.tabs.forget(session.id);
+            return;
+        }
+        deleteAlert.sessionId = session.id;
+        deleteAlert.informativeText = qsTr("“%1” is deleted from %2: it cannot be opened again.").arg(session.title ?? qsTr("Untitled")).arg(session.agent);
+        deleteAlert.open();
+    }
+
+    Alert {
+        id: deleteAlert
+
+        property string sessionId
+
+        window: page.Window.window
+        style: Alert.Warning
+        text: qsTr("Delete the Session?")
+        buttons: [qsTr("Delete"), qsTr("Cancel")]
+        onFinished: button => {
+            if (button === 0)
+                page.tabs.remove(deleteAlert.sessionId);
+        }
+    }
+
+    Alert {
+        id: signOutAlert
+
+        window: page.Window.window
+        style: Alert.Warning
+        text: qsTr("Sign Out of %1?").arg(page.tabs.browsingName)
+        informativeText: qsTr("The agent's own sign-in goes: its command line is signed out too, and its sessions need a sign-in again.")
+        buttons: [qsTr("Sign Out"), qsTr("Cancel")]
+        onFinished: button => {
+            if (button === 0)
+                page.tabs.signOut();
+        }
+    }
+
+    Alert {
+        id: failedAlert
+
+        window: page.Window.window
+        style: Alert.Warning
+        text: qsTr("The Session Was Not Deleted")
+    }
+
+    Connections {
+        function onFailed(message: string) {
+            failedAlert.informativeText = message;
+            failedAlert.open();
+        }
+
+        target: page.tabs
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -51,17 +114,23 @@ Item {
                     id: tab
 
                     required property int index
+                    required property Chat chat
                     required property string title
                     required property string agentName
                     required property string iconUrl
                     required property string chatState
 
                     readonly property bool current: tab.index === page.tabs.current
+                    property bool renaming: false
 
-                    width: Math.min(160, Math.max(72, tabRow.implicitWidth + 16))
+                    width: tab.renaming ? 200 : Math.min(160, Math.max(72, tabRow.implicitWidth + 16))
                     height: 26
                     hoverEnabled: true
                     onClicked: page.tabs.current = tab.index
+                    onDoubleClicked: {
+                        page.tabs.current = tab.index;
+                        tab.renaming = true;
+                    }
 
                     background: Rectangle {
                         radius: 7
@@ -96,10 +165,43 @@ Item {
                             }
                             Label {
                                 Layout.fillWidth: true
+                                visible: !tab.renaming
                                 text: tab.title
                                 elide: Text.ElideRight
                                 font.pixelSize: 11
                                 color: tab.current ? SystemColors.label : SystemColors.secondaryLabel
+                            }
+                            // Return or leaving it keeps the name, Escape drops it.
+                            TextField {
+                                id: titleField
+
+                                property bool dropped: false
+
+                                Layout.fillWidth: true
+                                visible: tab.renaming
+                                font.pixelSize: 11
+                                padding: 2
+                                selectByMouse: true
+                                onVisibleChanged: {
+                                    if (!visible)
+                                        return;
+                                    dropped = false;
+                                    text = tab.title;
+                                    selectAll();
+                                    forceActiveFocus();
+                                }
+                                // Return and the focus leaving both finish it: renamed once.
+                                onEditingFinished: {
+                                    if (dropped)
+                                        return;
+                                    dropped = true;
+                                    tab.chat.rename(text);
+                                    tab.renaming = false;
+                                }
+                                Keys.onEscapePressed: {
+                                    dropped = true;
+                                    tab.renaming = false;
+                                }
                             }
                             T.AbstractButton {
                                 id: closeButton
@@ -133,6 +235,7 @@ Item {
 
                     HelpTag {
                         text: tab.title === tab.agentName ? tab.agentName : qsTr("%1 — %2").arg(tab.title).arg(tab.agentName)
+                        visible: !tab.renaming
                     }
                 }
             }
@@ -142,15 +245,9 @@ Item {
                 checked: page.tabs.current < 0
                 onClicked: page.tabs.current = -1
             }
-            BarButton {
-                icon.name: "clock.arrow.circlepath"
-                toolTip: qsTr("Past Sessions")
-                enabled: page.tabs.sessions.length > 0
-                onClicked: sessionsMenu.active = true
-            }
         }
 
-        // The agents to start a session with, and the recent sessions.
+        // The agents to start a session with; one picked: its past sessions and a new one.
         Flickable {
             id: pickerScroll
 
@@ -158,6 +255,11 @@ Item {
             Layout.fillHeight: true
             visible: page.tabs.current < 0
             contentHeight: Math.max(height, picker.implicitHeight + 32)
+            // A tab shown instead: the agent picked ends unless a tab has it.
+            onVisibleChanged: {
+                if (!visible)
+                    page.tabs.stopBrowsing();
+            }
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: OverlayScrollBar {}
@@ -172,12 +274,14 @@ Item {
 
                 Label {
                     Layout.alignment: Qt.AlignHCenter
+                    visible: page.tabs.browsing < 0
                     text: agentList.count > 0 ? qsTr("Start a Session") : qsTr("No Agents")
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
                 }
                 Label {
                     Layout.fillWidth: true
+                    visible: page.tabs.browsing < 0
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
                     text: agentList.count > 0 ? qsTr("Pick an agent to work in this folder.") : qsTr("Add one in Settings > Plugins > Agents.")
@@ -190,6 +294,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.topMargin: 4
                     Layout.preferredHeight: contentHeight
+                    visible: page.tabs.browsing < 0
                     interactive: false
                     spacing: 2
                     model: ConfiguredAgents
@@ -204,7 +309,7 @@ Item {
                         width: ListView.view.width
                         height: 40
                         hoverEnabled: true
-                        onClicked: page.tabs.open(agentRow.index)
+                        onClicked: page.tabs.browse(agentRow.index)
 
                         background: Rectangle {
                             radius: 8
@@ -237,13 +342,150 @@ Item {
                         }
                     }
                 }
+                // The agent picked: back, its name, a new session, its past sessions.
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: page.tabs.browsing >= 0
+                    spacing: 8
+
+                    BarButton {
+                        Layout.alignment: Qt.AlignTop
+                        icon.name: "chevron.left"
+                        toolTip: qsTr("Agents")
+                        onClicked: page.tabs.stopBrowsing()
+                    }
+                    AgentIcon {
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 2
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        url: page.tabs.browsingIconUrl
+                        title: page.tabs.browsingName
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: page.tabs.browsingName
+                            elide: Text.ElideRight
+                            font.pixelSize: 15
+                            font.weight: Font.DemiBold
+                        }
+                        // Its sign-in, where it tells it: two lines at most as the panel narrows.
+                        Label {
+                            Layout.fillWidth: true
+                            visible: text !== ""
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                            font.pixelSize: 11
+                            color: SystemColors.secondaryLabel
+                            text: {
+                                switch (page.tabs.browsingAuthState) {
+                                case "authenticated":
+                                    return page.tabs.browsingAccount !== "" ? qsTr("Signed in · %1").arg(page.tabs.browsingAccount) : qsTr("Signed in");
+                                case "unauthenticated":
+                                    return qsTr("Signed out");
+                                case "not_required":
+                                    return qsTr("No sign-in needed");
+                                default:
+                                    return "";
+                                }
+                            }
+                        }
+                    }
+                    BarButton {
+                        Layout.alignment: Qt.AlignTop
+                        visible: page.tabs.browsingCanSignOut
+                        icon.name: "rectangle.portrait.and.arrow.right"
+                        toolTip: qsTr("Sign Out…")
+                        onClicked: signOutAlert.open()
+                    }
+                }
+                // Signed out: its ways to sign in; one in Terminal, Continue once it is done.
+                Flow {
+                    Layout.fillWidth: true
+                    visible: page.tabs.browsingAuthState === "unauthenticated" && !page.tabs.browsingSigningIn
+                    spacing: 6
+
+                    Repeater {
+                        model: page.tabs.browsingSignInMethods
+
+                        delegate: Button {
+                            required property var modelData
+
+                            text: modelData.terminal ? qsTr("%1 in Terminal…").arg(modelData.name) : modelData.name
+                            onClicked: page.tabs.signIn(modelData.id)
+
+                            HelpTag {
+                                text: parent.modelData.description ?? ""
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: page.tabs.browsingSigningIn
+                    spacing: 6
+
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: SystemColors.secondaryLabel
+                        text: qsTr("Sign in in Terminal, then press Continue.")
+                    }
+                    Button {
+                        text: qsTr("Continue")
+                        highlighted: true
+                        onClicked: page.tabs.continueSignIn()
+                    }
+                }
+                Button {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    visible: page.tabs.browsing >= 0
+                    enabled: page.tabs.browsingState !== "failed"
+                    highlighted: true
+                    text: qsTr("New Session")
+                    onClicked: page.tabs.open(page.tabs.browsing)
+                }
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: 8
+                    visible: page.tabs.browsingState === "starting" || page.tabs.browsingState === "listing"
+                    spacing: 6
+
+                    BusyIndicator {
+                        implicitWidth: 16
+                        implicitHeight: 16
+                        running: parent.visible
+                    }
+                    Label {
+                        text: page.tabs.browsingState === "starting" ? qsTr("Starting %1…").arg(page.tabs.browsingName) : qsTr("Asking for its sessions…")
+                        font.pixelSize: 11
+                        color: SystemColors.secondaryLabel
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    visible: page.tabs.browsing >= 0 && page.tabs.browsingError !== ""
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: page.tabs.browsingError
+                    font.pixelSize: 11
+                    color: SystemColors.secondaryLabel
+                }
                 Label {
                     Layout.topMargin: 12
                     Layout.leftMargin: 8
-                    visible: recentList.count > 0
-                    text: qsTr("Recent")
+                    visible: page.tabs.browsing >= 0 && page.tabs.browsingState === "ready"
+                    text: recentList.count > 0 ? qsTr("Sessions") : qsTr("No past sessions in this folder.")
                     font.pixelSize: 11
-                    font.weight: Font.DemiBold
+                    font.weight: recentList.count > 0 ? Font.DemiBold : Font.Normal
                     color: SystemColors.secondaryLabel
                 }
                 ListView {
@@ -251,8 +493,9 @@ Item {
 
                     Layout.fillWidth: true
                     Layout.preferredHeight: contentHeight
+                    visible: page.tabs.browsing >= 0
                     interactive: false
-                    model: page.tabs.sessions
+                    model: page.tabs.agentSessions
 
                     delegate: T.AbstractButton {
                         id: recentRow
@@ -279,12 +522,13 @@ Item {
                                 font.pixelSize: 12
                             }
                             Label {
-                                Layout.rightMargin: recentRow.hovered ? 0 : 8
-                                text: recentRow.modelData.agent
+                                Layout.rightMargin: forgetButton.visible ? 0 : 8
+                                text: recentRow.modelData.when ?? ""
                                 font.pixelSize: 10
                                 color: SystemColors.tertiaryLabel
                             }
-                            // On hover: off the list, without asking (the agent keeps the session).
+                            // On hover: deleted on the agent (asked first), else off the list without
+                            // asking (the agent keeps it).
                             T.AbstractButton {
                                 id: forgetButton
 
@@ -293,7 +537,7 @@ Item {
                                 implicitHeight: 18
                                 visible: recentRow.hovered
                                 hoverEnabled: true
-                                onClicked: page.tabs.forget(recentRow.modelData.id)
+                                onClicked: page.removeSession(recentRow.modelData)
 
                                 background: Rectangle {
                                     radius: 4
@@ -310,7 +554,7 @@ Item {
                                 }
 
                                 HelpTag {
-                                    text: qsTr("Remove from the List")
+                                    text: recentRow.modelData.deletable ? qsTr("Delete Session…") : qsTr("Remove from the List")
                                 }
                             }
                         }
@@ -330,35 +574,6 @@ Item {
                 model: page.tabs
 
                 delegate: Conversation {}
-            }
-        }
-    }
-
-    // Made when clicked, gone when closed.
-    Loader {
-        id: sessionsMenu
-
-        active: false
-        sourceComponent: Menu {
-            id: menu
-
-            popupType: Popup.Native
-
-            Component.onCompleted: Qt.callLater(menu.popup)
-            onClosed: Qt.callLater(() => sessionsMenu.active = false)
-
-            Instantiator {
-                model: page.tabs.sessions
-
-                delegate: MenuItem {
-                    required property var modelData
-
-                    text: qsTr("%1 — %2").arg(modelData.title ?? qsTr("Untitled")).arg(modelData.agent)
-                    onTriggered: page.tabs.load(modelData.id)
-                }
-
-                onObjectAdded: (index, object) => menu.insertItem(index, object)
-                onObjectRemoved: (index, object) => menu.removeItem(object)
             }
         }
     }

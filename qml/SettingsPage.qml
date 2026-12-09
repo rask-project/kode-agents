@@ -15,7 +15,8 @@ import KodePlugins.Agents
 // with Add beside it, the agents configured under them filling the page; Add
 // or a click on one opens its form below, sharing the height — template from
 // the registry (or <Custom>), name, executable, arguments, environment
-// changes — kept only when saved. The registry is downloaded after the
+// changes, instructions (A5: added to the agent's own in each session) — kept
+// only when saved. The registry is downloaded after the
 // consent (asked once, remembered); Refresh fetches it again.
 ColumnLayout {
     id: page
@@ -272,6 +273,15 @@ ColumnLayout {
             }
         }
         FormRow {
+            label: qsTr("Instructions")
+            detail: ConfiguredAgents.instructions !== "" ? ConfiguredAgents.instructions.split("\n")[0] : qsTr("Added to the agent's own in each session, where it takes them.")
+
+            Button {
+                text: qsTr("Change…")
+                onClicked: instructionsSheet.active = true
+            }
+        }
+        FormRow {
             leading: Button {
                 visible: ConfiguredAgents.editedRow >= 0
                 text: qsTr("Remove")
@@ -359,6 +369,66 @@ ColumnLayout {
                         onClicked: {
                             ConfiguredAgents.setEnvironmentText(environmentText.text);
                             sheet.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Loader {
+        id: instructionsSheet
+
+        active: false
+        sourceComponent: Sheet {
+            id: instructionsSheetItem
+
+            maximumWidth: 520
+            onOpened: instructionsText.forceActiveFocus()
+            onClosed: Qt.callLater(() => instructionsSheet.active = false)
+            Component.onCompleted: open()
+
+            contentItem: ColumnLayout {
+                spacing: 12
+
+                Label {
+                    text: qsTr("Instructions")
+                    font.bold: true
+                    color: SystemColors.label
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Sent with each new session, added to the agent's own instructions. Agents that do not take them ignore them.")
+                    wrapMode: Text.Wrap
+                    color: SystemColors.secondaryLabel
+                    font.pixelSize: 11
+                }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 200
+
+                    TextArea {
+                        id: instructionsText
+
+                        wrapMode: TextEdit.Wrap
+                        placeholderText: qsTr("Answer in Portuguese. Keep comments short.")
+                        text: ConfiguredAgents.instructions
+                    }
+                }
+                RowLayout {
+                    Layout.alignment: Qt.AlignRight
+                    spacing: 8
+
+                    Button {
+                        text: qsTr("Cancel")
+                        onClicked: instructionsSheetItem.close()
+                    }
+                    Button {
+                        text: qsTr("OK")
+                        highlighted: true
+                        onClicked: {
+                            ConfiguredAgents.instructions = instructionsText.text;
+                            instructionsSheetItem.close();
                         }
                     }
                 }

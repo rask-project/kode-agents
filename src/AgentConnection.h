@@ -1,14 +1,18 @@
 #pragma once
 
 #include "AgentConfig.h"
+#include "SignIn.h"
 
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
 #include <QUrl>
 #include <QVariant>
 
+#include <expected>
+#include <functional>
 #include <memory>
 
 namespace kode::sdk
@@ -47,10 +51,23 @@ public:
     [[nodiscard]] State state() const noexcept { return m_state; }
     [[nodiscard]] QString error() const { return m_error; }
     [[nodiscard]] bool canLoad() const noexcept { return m_canLoad; }
+    // sessionCapabilities (docs/AGENTS.md, stage A5).
+    [[nodiscard]] bool canList() const noexcept { return m_canList; }
+    [[nodiscard]] bool canDelete() const noexcept { return m_canDelete; }
+    [[nodiscard]] bool canResume() const noexcept { return m_canResume; }
+    [[nodiscard]] bool canClose() const noexcept { return m_canClose; }
+    [[nodiscard]] bool canSetTitle() const noexcept { return m_canSetTitle; }
+    [[nodiscard]] bool takesSystemPrompt() const noexcept { return m_takesSystemPrompt; }
     // It takes files' text in a prompt (promptCapabilities.embeddedContext).
     [[nodiscard]] bool embedsContext() const noexcept { return m_embedsContext; }
-    // The ways the agent offers to sign in: each {id, name, description}.
+    // The ways the agent offers to sign in: each {id, name, description, terminal, args, env}.
     [[nodiscard]] QVariantList authMethods() const { return m_authMethods; }
+    // auth/status's state (A6), empty while the agent does not tell it, and the account in use.
+    [[nodiscard]] QString authState() const { return m_auth.state; }
+    [[nodiscard]] QString account() const { return m_auth.account; }
+    [[nodiscard]] bool canLogout() const noexcept { return m_canLogout; }
+    // A sign-in the client runs in a terminal.
+    [[nodiscard]] bool isTerminalMethod(const QString &methodId) const;
     // While Ready (its process running).
     [[nodiscard]] sdk::JsonRpc *rpc() const noexcept { return m_rpc.get(); }
 
@@ -58,9 +75,30 @@ public:
     void attach(const QString &sessionId, Chat *chat);
     void detach(const QString &sessionId);
 
+    // `done` once the agent is Ready or Failed (now if it is), while `context` lives.
+    void whenSettled(const QObject *context, std::function<void()> done);
+    // The agent's way `methodId` run in Terminal: its program with the method's arguments and
+    // environment, where the folder is; or why not.
+    [[nodiscard]] std::expected<void, QString> signInInTerminal(const QString &methodId) const;
+    // The agent's way `methodId` (`authenticate`), then its status asked again.
+    void authenticate(
+        const QString &methodId,
+        const QObject *context,
+        std::function<void(std::expected<void, QString>)> done
+    );
+    // auth/status asked again, where the agent tells it.
+    void refreshAuthStatus();
+    // Signed out (`logout`), then its status asked again; to `done` with why not, if not.
+    void logout(const QObject *context, std::function<void(QString)> done);
+    // The agent's sessions in `cwd` (session/list, page after page up to a bound), or why
+    // not, to `done` while `context` lives; nothing when it does not list them.
+    using Listed = std::function<void(std::expected<QJsonArray, QString>)>;
+    void listSessions(const QString &cwd, const QObject *context, Listed done);
+
 signals:
     // Ready or Failed.
     void stateChanged();
+    void authChanged();
 
 private:
     void initialized(const QJsonObject &result);
@@ -68,15 +106,29 @@ private:
     void notified(const QString &method, const QVariant &params);
     void processFinished();
     void fail(const QString &error);
+    void settle();
+    void setAuth(AuthStatus auth);
+    void listPage(const QString &cwd, const QString &cursor, QJsonArray listed, const QObject *context, Listed done);
 
     std::unique_ptr<sdk::Process> m_process;
     std::unique_ptr<sdk::JsonRpc> m_rpc;
     QHash<QString, QPointer<Chat>> m_chats;
+    QList<std::pair<QPointer<const QObject>, std::function<void()>>> m_settled;
     QVariantList m_authMethods;
     AgentConfig m_agent;
+    AuthStatus m_auth;
+    QUrl m_folder;
     QString m_error;
     State m_state{State::Starting};
     bool m_canLoad{false};
+    bool m_canList{false};
+    bool m_canDelete{false};
+    bool m_canResume{false};
+    bool m_canClose{false};
+    bool m_canSetTitle{false};
+    bool m_takesSystemPrompt{false};
+    bool m_tellsAuthStatus{false};
+    bool m_canLogout{false};
     bool m_embedsContext{false};
 };
 

@@ -2,6 +2,7 @@
 
 #include "AgentConfig.h"
 #include "ClientFiles.h"
+#include "SessionList.h"
 #include "SessionOptions.h"
 
 #include <Kode/Sdk/Diff.h>
@@ -12,7 +13,6 @@
 #include <Kode/Sdk/Workspace.h>
 
 #include <QDateTime>
-#include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSettings>
@@ -29,6 +29,9 @@ namespace
 // The folders' past sessions: a JSON object, each folder's URL to its sessions, newest first.
 constexpr auto kSessionsKey = "plugins/agents/settings/sessions";
 constexpr qsizetype kSessionsKept{20};
+// The sessions taken off the list: a JSON object, each folder's URL to their ids, newest last.
+constexpr auto kHiddenKey = "plugins/agents/settings/hiddenSessions";
+constexpr qsizetype kHiddenKept{200};
 constexpr qint64 kRefused{-32000};
 constexpr qint64 kInvalidParams{-32602};
 // The ACP's error for a session the agent needs a sign-in for.
@@ -99,6 +102,11 @@ QJsonObject allSessions()
     return QJsonDocument::fromJson(QSettings{}.value(kSessionsKey).toString().toUtf8()).object();
 }
 
+QJsonObject allHidden()
+{
+    return QJsonDocument::fromJson(QSettings{}.value(kHiddenKey).toString().toUtf8()).object();
+}
+
 } // namespace
 
 QVariantList pastSessions(const QUrl &folder)
@@ -125,14 +133,46 @@ void forgetSession(const QUrl &folder, const QString &id)
     QSettings{}.setValue(kSessionsKey, QString::fromUtf8(QJsonDocument{all}.toJson(QJsonDocument::Compact)));
 }
 
-Chat::Chat(AgentConnection &connection, QUrl folder, QString loadId, QObject *parent)
+QStringList hiddenSessions(const QUrl &folder)
+{
+    return allHidden().value(folder.toString()).toVariant().toStringList();
+}
+
+void setSessionHidden(const QUrl &folder, const QString &id, bool hidden)
+{
+    QStringList ids{hiddenSessions(folder)};
+    if (ids.contains(id) == hidden) {
+        return;
+    }
+    if (hidden) {
+        ids.append(id);
+        ids = ids.mid(std::max<qsizetype>(0, ids.size() - kHiddenKept));
+    } else {
+        ids.removeAll(id);
+    }
+    QJsonObject all{allHidden()};
+    if (ids.isEmpty()) {
+        all.remove(folder.toString());
+    } else {
+        all.insert(folder.toString(), QJsonArray::fromStringList(ids));
+    }
+    QSettings{}.setValue(kHiddenKey, QString::fromUtf8(QJsonDocument{all}.toJson(QJsonDocument::Compact)));
+}
+
+Chat::Chat(AgentConnection &connection, QUrl folder, Past past, QObject *parent)
     : QObject{parent}
     , m_connection{&connection}
     , m_folder{std::move(folder)}
     , m_state{u"starting"_s}
-    , m_loadId{std::move(loadId)}
+    , m_title{std::move(past.title)}
+    , m_loadId{std::move(past.id)}
+    , m_named{past.named}
 {
-    connect(&m_transcript, &Transcript::titleChanged, this, [this]() { setTitle(m_transcript.title()); });
+    connect(&m_transcript, &Transcript::titleChanged, this, [this]() {
+        if (!m_named) {
+            setTitle(m_transcript.title());
+        }
+    });
     connect(&connection, &AgentConnection::stateChanged, this, &Chat::connectionChanged);
     if (const sdk::Workspace *const workspace{sdk::Workspace::shared()}; workspace != nullptr) {
         connect(workspace, &sdk::Workspace::activeDocumentChanged, this, [this]() {
@@ -193,6 +233,18 @@ void Chat::connectionChanged()
     }
 }
 
+QString Chat::openingMethod() const
+{
+    if (m_loadId.isEmpty()) {
+        return u"session/new"_s;
+    }
+    // Loaded, its history shown; resumed (no history) only by an agent that does not load.
+    if (m_connection->canLoad()) {
+        return u"session/load"_s;
+    }
+    return m_connection->canResume() ? u"session/resume"_s : u"session/new"_s;
+}
+
 void Chat::openSession()
 {
     sdk::JsonRpc *const connection{rpc()};
@@ -200,20 +252,22 @@ void Chat::openSession()
         return;
     }
     m_opening = true;
-    const bool loading{!m_loadId.isEmpty() && m_connection->canLoad()};
+    const QString method{openingMethod()};
+    const bool past{method != u"session/new"_s};
     QJsonObject params{{u"cwd"_s, cwd()}, {u"mcpServers"_s, QJsonArray{}}};
-    if (loading) {
+    if (const QString instructions{m_connection->agent().instructions};
+        m_connection->takesSystemPrompt() && !instructions.isEmpty()) {
+        params.insert(u"systemPrompt"_s, systemPrompt(instructions));
+    }
+    if (past) {
         params.insert(u"sessionId"_s, m_loadId);
-        // The history comes as updates before the answer.
+        // A loaded session's history comes as updates before the answer.
         m_connection->attach(m_loadId, this);
     }
-    connection->request(
-        loading ? u"session/load"_s : u"session/new"_s,
-        params,
-        this,
-        [this, loading](std::expected<QJsonValue, sdk::JsonRpc::Error> answer) {
+    connection
+        ->request(method, params, this, [this, method, past](std::expected<QJsonValue, sdk::JsonRpc::Error> answer) {
             m_opening = false;
-            if (!answer && loading && m_connection != nullptr) {
+            if (!answer && past && m_connection != nullptr) {
                 m_connection->detach(m_loadId);
             }
             if (!answer) {
@@ -221,38 +275,55 @@ void Chat::openSession()
                 setState(signIn ? u"authenticate"_s : u"failed"_s, answer.error().message);
                 return;
             }
-            m_sessionId = loading ? m_loadId : answer->toObject().value(u"sessionId"_s).toString();
+            m_sessionId = past ? m_loadId : answer->toObject().value(u"sessionId"_s).toString();
             if (m_connection != nullptr) {
                 m_connection->attach(m_sessionId, this);
             }
             sessionOpened(answer->toObject());
-            if (!loading && !m_loadId.isEmpty()) {
+            if (method == u"session/resume"_s) {
+                m_transcript.addNotice(tr("Resumed: %1 does not send the earlier messages.").arg(agentName()));
+            } else if (!past && !m_loadId.isEmpty()) {
                 m_transcript.addNotice(tr("%1 cannot load a past session: this is a new one.").arg(agentName()));
             }
             setState(u"ready"_s);
-        }
-    );
+        });
 }
 
 void Chat::authenticate(const QString &methodId)
 {
-    sdk::JsonRpc *const connection{rpc()};
-    if (m_state != u"authenticate"_s || connection == nullptr) {
+    if (m_state != u"authenticate"_s || rpc() == nullptr) {
+        return;
+    }
+    if (m_connection->isTerminalMethod(methodId)) {
+        const std::expected<void, QString> opened{m_connection->signInInTerminal(methodId)};
+        setState(opened ? u"signingIn"_s : u"authenticate"_s, opened ? QString{} : opened.error());
         return;
     }
     setState(u"starting"_s);
-    connection->request(
-        u"authenticate"_s,
-        QJsonObject{{u"methodId"_s, methodId}},
-        this,
-        [this](std::expected<QJsonValue, sdk::JsonRpc::Error> answer) {
-            if (!answer) {
-                setState(u"authenticate"_s, answer.error().message);
-                return;
-            }
-            openSession();
+    m_connection->authenticate(methodId, this, [this](const std::expected<void, QString> &done) {
+        if (!done) {
+            setState(u"authenticate"_s, done.error());
+            return;
         }
-    );
+        openSession();
+    });
+}
+
+void Chat::continueSignIn()
+{
+    if (m_state != u"signingIn"_s) {
+        return;
+    }
+    setState(u"starting"_s);
+    m_connection->refreshAuthStatus();
+    openSession();
+}
+
+void Chat::cancelSignIn()
+{
+    if (m_state == u"signingIn"_s) {
+        setState(u"authenticate"_s);
+    }
 }
 
 void Chat::send(const QString &text)
@@ -392,6 +463,34 @@ void Chat::cancel()
     for (const QVariant &id : left.edits) {
         refuse(id, tr("The turn was stopped."));
     }
+}
+
+void Chat::rename(const QString &title)
+{
+    const QString named{title.trimmed()};
+    if (named.isEmpty() || named == m_title) {
+        return;
+    }
+    sdk::JsonRpc *const connection{rpc()};
+    if (connection == nullptr || m_sessionId.isEmpty() || !m_connection->canSetTitle()) {
+        m_named = true;
+        setTitle(named);
+        return;
+    }
+    connection->request(
+        u"session/set_title"_s,
+        QJsonObject{{u"sessionId"_s, m_sessionId}, {u"title"_s, named}},
+        this,
+        [this, named](std::expected<QJsonValue, sdk::JsonRpc::Error> answer) {
+            if (!answer) {
+                m_transcript.addNotice(answer.error().message);
+                return;
+            }
+            m_named = true;
+            // As the agent stored it.
+            setTitle(answer->toObject().value(u"title"_s).toString(named));
+        }
+    );
 }
 
 void Chat::answerPermission(qint32 row, const QString &optionId, const QString &name)
@@ -805,10 +904,14 @@ void Chat::remember()
             break;
         }
     }
+    setSessionHidden(m_folder, m_sessionId, false);
     session.insert(u"id"_s, m_sessionId);
     session.insert(u"agent"_s, agentName());
     if (!m_title.isEmpty()) {
         session.insert(u"title"_s, m_title);
+    }
+    if (m_named) {
+        session.insert(u"named"_s, true);
     }
     session.insert(u"updated"_s, QDateTime::currentDateTime().toString(Qt::ISODate));
     list.prepend(session);
@@ -822,10 +925,7 @@ void Chat::remember()
 
 QString Chat::cwd() const
 {
-    if (m_folder.isEmpty()) {
-        return QDir::homePath();
-    }
-    return m_folder.isLocalFile() ? m_folder.toLocalFile() : m_folder.path();
+    return folderPath(m_folder);
 }
 
 } // namespace kode::plugins::agents

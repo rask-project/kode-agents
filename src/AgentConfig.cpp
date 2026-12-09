@@ -38,6 +38,7 @@ QVariantMap toVariant(const AgentConfig &config)
         {u"executable"_s, config.executable},
         {u"arguments"_s, config.arguments},
         {u"environment"_s, config.environment},
+        {u"instructions"_s, config.instructions},
     };
 }
 
@@ -50,6 +51,7 @@ AgentConfig agentConfigFrom(const QVariantMap &map)
         .executable = map.value(u"executable"_s).toString(),
         .arguments = map.value(u"arguments"_s).toString(),
         .environment = map.value(u"environment"_s).toStringList(),
+        .instructions = map.value(u"instructions"_s).toString(),
     };
 }
 
@@ -82,6 +84,7 @@ AgentConfig fromTemplate(const Agent &agent)
         .executable = agent.program,
         .arguments = joinArguments(agent.arguments),
         .environment = {},
+        .instructions = {},
     };
 }
 

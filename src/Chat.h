@@ -44,7 +44,8 @@ class Chat : public QObject
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("ChatTabs make them.")
-    // starting, ready, busy (a turn), authenticate (the agent asks to sign in), failed.
+    // starting, ready, busy (a turn), authenticate (the agent asks to sign in), signingIn (in
+    // Terminal, until Continue), failed.
     Q_PROPERTY(QString state READ state NOTIFY stateChanged)
     Q_PROPERTY(QString error READ error NOTIFY stateChanged)
     // The agent's name in Settings, its icon.
@@ -52,7 +53,7 @@ class Chat : public QObject
     Q_PROPERTY(QString iconUrl READ iconUrl CONSTANT)
     // The agent's title for the session, else its first prompt's line; empty: none yet.
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
-    // The ways the agent offers to sign in: each {id, name, description}.
+    // The ways the agent offers to sign in: each {id, name, description, terminal, args, env}.
     Q_PROPERTY(QVariantList authMethods READ authMethods NOTIFY stateChanged)
     Q_PROPERTY(Transcript *transcript READ transcript CONSTANT)
     // The session's settings (model, mode, thought level…): each {id, name, description,
@@ -67,8 +68,15 @@ class Chat : public QObject
     // The first of them is the document in view, sent along unless removed.
     Q_PROPERTY(bool viewAttached READ viewAttached NOTIFY attachmentsChanged)
 public:
-    // A session of `connection`'s agent in `folder`: `loadId`'s, else a new one.
-    Chat(AgentConnection &connection, QUrl folder, QString loadId, QObject *parent = nullptr);
+    // A past session to open: its id, and the title the plugin kept (`named`: the user's).
+    struct Past {
+        QString id;
+        QString title;
+        bool named{false};
+    };
+
+    // A session of `connection`'s agent in `folder`: `past`'s, else (no id) a new one.
+    Chat(AgentConnection &connection, QUrl folder, Past past, QObject *parent = nullptr);
     ~Chat() override;
     Chat(const Chat &) = delete;
     Chat &operator=(const Chat &) = delete;
@@ -96,7 +104,14 @@ public:
     Q_INVOKABLE void attach(const QString &kind);
     Q_INVOKABLE void removeAttachment(qint32 index);
     Q_INVOKABLE void cancel();
+    // The session's title set by the user: the agent's (session/set_title) where it
+    // offers, else the plugin's; the agent's own titles no longer replace it.
+    Q_INVOKABLE void rename(const QString &title);
+    // Signed in the agent's way `methodId`: by the agent, or in Terminal (A6).
     Q_INVOKABLE void authenticate(const QString &methodId);
+    // Signed in in Terminal: the session asked again; or back to the ways.
+    Q_INVOKABLE void continueSignIn();
+    Q_INVOKABLE void cancelSignIn();
     // The permission of the transcript's `row` answered with its option `optionId`.
     Q_INVOKABLE void answerPermission(qint32 row, const QString &optionId, const QString &name);
     // The session's option `id` set to `value`.
@@ -130,6 +145,7 @@ signals:
 private:
     void connectionChanged();
     void openSession();
+    [[nodiscard]] QString openingMethod() const;
     void sessionOpened(const QJsonObject &result);
     // A session/update that is not the conversation's; false: it is.
     bool applySessionUpdate(const QJsonObject &update);
@@ -184,11 +200,17 @@ private:
     QString m_usage;
     qint32 m_terminalSerial{0};
     bool m_opening{false};
+    // The title is the user's.
+    bool m_named{false};
 };
 
 // The folder's past sessions, newest first: each {id, agent, title, updated}.
 [[nodiscard]] QVariantList pastSessions(const QUrl &folder);
 // The past session `id` taken off the folder's list (the agent keeps its own).
 void forgetSession(const QUrl &folder, const QString &id);
+// The past sessions taken off the folder's list that an agent still lists (it does not delete
+// them): left out of it, until one is used again.
+[[nodiscard]] QStringList hiddenSessions(const QUrl &folder);
+void setSessionHidden(const QUrl &folder, const QString &id, bool hidden);
 
 } // namespace kode::plugins::agents

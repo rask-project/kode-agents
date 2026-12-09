@@ -34,6 +34,8 @@ class ConfiguredAgents : public QAbstractListModel
     Q_PROPERTY(QString executable READ executable WRITE setExecutable NOTIFY draftChanged)
     Q_PROPERTY(QString arguments READ arguments WRITE setArguments NOTIFY draftChanged)
     Q_PROPERTY(QStringList environment READ environment NOTIFY draftChanged)
+    // Added to the agent's own instructions in each session, where it takes them.
+    Q_PROPERTY(QString instructions READ instructions WRITE setInstructions NOTIFY draftChanged)
     // The draft has what an agent needs: a name and an executable.
     Q_PROPERTY(bool savable READ isSavable NOTIFY draftChanged)
     // Whether the draft's executable starts where Kode runs programs (its
@@ -66,6 +68,7 @@ public:
     [[nodiscard]] QString executable() const { return m_draft.executable; }
     [[nodiscard]] QString arguments() const { return m_draft.arguments; }
     [[nodiscard]] QStringList environment() const { return m_draft.environment; }
+    [[nodiscard]] QString instructions() const { return m_draft.instructions; }
     [[nodiscard]] bool isSavable() const;
     [[nodiscard]] QString executableStatus() const;
     [[nodiscard]] bool isExecutableMissing() const noexcept { return m_check == Check::Missing; }
@@ -73,6 +76,7 @@ public:
     void setName(const QString &name);
     void setExecutable(const QString &executable);
     void setArguments(const QString &arguments);
+    void setInstructions(const QString &instructions);
 
     // A draft for a new <Custom> agent.
     Q_INVOKABLE void add();

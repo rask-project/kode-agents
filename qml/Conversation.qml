@@ -126,13 +126,37 @@ Item {
                 delegate: Button {
                     required property var modelData
 
-                    text: modelData.name
+                    text: modelData.terminal ? qsTr("%1 in Terminal…").arg(modelData.name) : modelData.name
                     onClicked: conversation.chat.authenticate(modelData.id)
 
                     HelpTag {
                         text: parent.modelData.description ?? ""
                     }
                 }
+            }
+        }
+
+        // Signing in in Terminal: Continue once it is done.
+        RowLayout {
+            Layout.fillWidth: true
+            visible: conversation.chat.state === "signingIn"
+            spacing: 6
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font.pixelSize: 11
+                color: SystemColors.secondaryLabel
+                text: qsTr("Sign in in Terminal, then press Continue.")
+            }
+            Button {
+                text: qsTr("Cancel")
+                onClicked: conversation.chat.cancelSignIn()
+            }
+            Button {
+                text: qsTr("Continue")
+                highlighted: true
+                onClicked: conversation.chat.continueSignIn()
             }
         }
 

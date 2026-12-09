@@ -117,6 +117,14 @@ void ConfiguredAgents::edit(qint32 row)
     }
 }
 
+void ConfiguredAgents::setInstructions(const QString &instructions)
+{
+    if (m_draft.instructions != instructions) {
+        m_draft.instructions = instructions;
+        emit draftChanged();
+    }
+}
+
 void ConfiguredAgents::applyTemplate(const QVariantMap &entry)
 {
     if (entry.isEmpty()) {
@@ -134,6 +142,7 @@ void ConfiguredAgents::applyTemplate(const QVariantMap &entry)
             .arguments = entry.value(u"arguments"_s).toStringList(),
         })};
         filled.environment = std::move(m_draft.environment);
+        filled.instructions = std::move(m_draft.instructions);
         m_draft = std::move(filled);
     }
     emit draftChanged();
@@ -166,6 +175,7 @@ void ConfiguredAgents::save()
     }
     m_draft.name = m_draft.name.trimmed();
     m_draft.executable = m_draft.executable.trimmed();
+    m_draft.instructions = m_draft.instructions.trimmed();
     if (m_editedRow >= 0 && m_editedRow < m_agents.size()) {
         m_agents[m_editedRow] = m_draft;
         const QModelIndex at{index(m_editedRow)};

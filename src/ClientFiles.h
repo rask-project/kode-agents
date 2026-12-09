@@ -29,6 +29,8 @@ struct TextEdit {
     QString text;
 };
 
+// `folder`'s path where the agent runs (its cwd): here, or on its host; none: the home folder.
+[[nodiscard]] QString folderPath(const QUrl &folder);
 // An agent's absolute path as a file of `folder`'s place: here, or on its host (ssh://).
 [[nodiscard]] QUrl fileUrl(const QUrl &folder, const QString &path);
 // `text`'s lines from `line` (1-based; 0: the first) up to `limit` of them (0: all), as

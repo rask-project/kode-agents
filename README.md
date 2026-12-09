@@ -31,6 +31,23 @@ Stage A4: the composer's paperclip sends the document in view,
 its selection or its problems along (SDK 1.11); on an `ssh://` folder the
 agent runs on the host, found there by name.
 
+Stage A5: sessions from the agent where it offers them — an
+agent picked in the page starts and shows its sessions in the folder, those it
+lists (`session/list`) beside the plugin's own, and New Session; a tab opens
+once one is chosen. A past one
+loaded with its history (`session/load`; resumed without it, `session/resume`,
+by an agent that does not load), × deleting one on the agent
+after asking (`session/delete`; else it only leaves the list), a closed tab freeing its session
+(`session/close`), a double click on a tab renaming it (`session/set_title`,
+else the plugin's title), each agent's instructions (Settings) sent as its
+`systemPrompt`.
+
+Stage A6: signing in — an agent's terminal sign-in (Claude's
+subscription or Console login) run in Terminal with the agent's own command,
+here or over ssh on the folder's host, Continue once it is done; its state and
+account in the agent's screen (`auth/status`, `auth/status_update`), Sign Out
+there (`logout`, confirmed).
+
 ## Building
 
 Against Kode's plugin SDK: the `KodeSdk-<version>-macos-arm64.tar.xz` of a
@@ -77,6 +94,10 @@ publishes the zip and its SHA-256 on a GitHub Release.
 - `src/SessionOptions`: config options, modes, commands, usage and a
   turn's line from the ACP's JSON (pure).
 - `src/PromptContext`: a prompt's blocks with what is attached (pure).
+- `src/SessionList`: the past sessions an agent lists, merged with the
+  plugin's own; the instructions as a `systemPrompt` (pure).
+- `src/SignIn`: the ways to sign in, the auth status, the script a
+  terminal sign-in runs (pure).
 - `src/ClientFiles`: paths, lines, edits from a diff, an output's limit
   (pure); `src/Terminal`: an agent's command (`terminal/*`).
 - `src/Transcript`: a session's conversation from its `session/update`s

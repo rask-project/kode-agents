@@ -7,8 +7,12 @@
 #include <Kode/Sdk/JsonRpc.h>
 #include <Kode/Sdk/Process.h>
 
+#include <QDir>
 #include <QFileInfo>
-#include <QJsonArray>
+#include <QProcess>
+#include <QTemporaryFile>
+
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -20,6 +24,14 @@ namespace
 // The ACP's version Kode speaks.
 constexpr qint32 kProtocolVersion{1};
 constexpr qint64 kMethodNotFound{-32601};
+// The past sessions listed at most: the picker shows the newest.
+constexpr qsizetype kListedAtMost{50};
+
+// A capability given as an object ({} or with fields); omitted or null: not offered.
+bool offers(const QJsonObject &capabilities, const QString &name)
+{
+    return capabilities.value(name).isObject();
+}
 
 QJsonObject objectOf(const QVariant &value)
 {
@@ -33,6 +45,7 @@ AgentConnection::AgentConnection(AgentConfig agent, const QUrl &folder, QObject 
     , m_process{std::make_unique<sdk::Process>()}
     , m_rpc{std::make_unique<sdk::JsonRpc>()}
     , m_agent{std::move(agent)}
+    , m_folder{folder}
 {
     m_process->setFolder(folder);
     if (folder.scheme() == u"ssh"_s) {
@@ -62,6 +75,7 @@ AgentConnection::AgentConnection(AgentConfig agent, const QUrl &folder, QObject 
          QJsonObject{
              {u"fs"_s, QJsonObject{{u"readTextFile"_s, true}, {u"writeTextFile"_s, true}}},
              {u"terminal"_s, true},
+             {u"auth"_s, QJsonObject{{u"terminal"_s, true}}},
          }},
         {u"clientInfo"_s, QJsonObject{{u"name"_s, u"kode"_s}, {u"title"_s, u"Kode"_s}, {u"version"_s, u"1"_s}}},
     };
@@ -86,6 +100,186 @@ void AgentConnection::detach(const QString &sessionId)
     m_chats.remove(sessionId);
 }
 
+bool AgentConnection::isTerminalMethod(const QString &methodId) const
+{
+    return std::ranges::any_of(m_authMethods, [&methodId](const QVariant &method) {
+        const QVariantMap map{method.toMap()};
+        return map.value(u"id"_s).toString() == methodId && map.value(u"terminal"_s).toBool();
+    });
+}
+
+std::expected<void, QString> AgentConnection::signInInTerminal(const QString &methodId) const
+{
+    const auto found{std::ranges::find_if(m_authMethods, [&methodId](const QVariant &method) {
+        return method.toMap().value(u"id"_s).toString() == methodId;
+    })};
+    if (found == m_authMethods.end()) {
+        return std::unexpected{tr("%1 has no such way to sign in.").arg(m_agent.name)};
+    }
+    const QVariantMap method{found->toMap()};
+    const bool remote{m_folder.scheme() == u"ssh"_s};
+    QVariantMap environment{environmentChanges(m_agent.environment)};
+    environment.insert(method.value(u"env"_s).toMap());
+    TerminalCommand command{
+        .folder = folderPath(m_folder),
+        .destination = {},
+        .port = {},
+        .program = remote ? QFileInfo{m_agent.executable}.fileName() : m_agent.executable,
+        .arguments = splitArguments(m_agent.arguments) + method.value(u"args"_s).toStringList(),
+        .environment = environment,
+        .title = tr("Sign in to %1 (%2). When it is done, go back to Kode and press Continue.")
+                     .arg(m_agent.name, method.value(u"name"_s).toString()),
+        .doneText = tr("Done: go back to Kode and press Continue."),
+    };
+    if (remote) {
+        command.destination =
+            m_folder.userName().isEmpty() ? m_folder.host() : m_folder.userName() + u'@' + m_folder.host();
+        command.port = m_folder.port() > 0 ? QString::number(m_folder.port()) : QString{};
+    }
+    QTemporaryFile script{QDir::tempPath() + u"/kode-sign-in-XXXXXX.command"_s};
+    script.setAutoRemove(false);
+    if (!script.open() || script.write(signInScript(command).toUtf8()) < 0 ||
+        !script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner)) {
+        return std::unexpected{script.errorString()};
+    }
+    script.close();
+    if (!QProcess::startDetached(u"/usr/bin/open"_s, {u"-a"_s, u"Terminal"_s, script.fileName()})) {
+        QFile::remove(script.fileName());
+        return std::unexpected{tr("Terminal did not open.")};
+    }
+    return {};
+}
+
+void AgentConnection::authenticate(
+    const QString &methodId,
+    const QObject *context,
+    std::function<void(std::expected<void, QString>)> done
+)
+{
+    if (m_state != State::Ready) {
+        return;
+    }
+    m_rpc->request(
+        u"authenticate"_s,
+        QJsonObject{{u"methodId"_s, methodId}},
+        context,
+        [this, done = std::move(done)](const std::expected<QJsonValue, sdk::JsonRpc::Error> &answer) {
+            refreshAuthStatus();
+            if (!answer) {
+                done(std::unexpected{answer.error().message});
+                return;
+            }
+            done({});
+        }
+    );
+}
+
+void AgentConnection::refreshAuthStatus()
+{
+    if (m_state != State::Ready || !m_tellsAuthStatus) {
+        return;
+    }
+    m_rpc->request(
+        u"auth/status"_s,
+        QJsonObject{},
+        this,
+        [this](const std::expected<QJsonValue, sdk::JsonRpc::Error> &answer) {
+            if (answer) {
+                setAuth(authStatusFrom(answer->toObject()));
+            }
+        }
+    );
+}
+
+void AgentConnection::logout(const QObject *context, std::function<void(QString)> done)
+{
+    if (m_state != State::Ready || !m_canLogout) {
+        return;
+    }
+    m_rpc->request(
+        u"logout"_s,
+        QJsonObject{},
+        context,
+        [this, done = std::move(done)](const std::expected<QJsonValue, sdk::JsonRpc::Error> &answer) {
+            refreshAuthStatus();
+            done(answer ? QString{} : answer.error().message);
+        }
+    );
+}
+
+void AgentConnection::setAuth(AuthStatus auth)
+{
+    if (auth == m_auth) {
+        return;
+    }
+    m_auth = std::move(auth);
+    emit authChanged();
+}
+
+void AgentConnection::whenSettled(const QObject *context, std::function<void()> done)
+{
+    if (m_state != State::Starting) {
+        done();
+        return;
+    }
+    m_settled.emplace_back(context, std::move(done));
+}
+
+void AgentConnection::settle()
+{
+    const auto settled{std::exchange(m_settled, {})};
+    for (const auto &[context, done] : settled) {
+        if (context != nullptr) {
+            done();
+        }
+    }
+}
+
+void AgentConnection::listSessions(const QString &cwd, const QObject *context, Listed done)
+{
+    if (m_state != State::Ready || !m_canList) {
+        return;
+    }
+    listPage(cwd, {}, {}, context, std::move(done));
+}
+
+void AgentConnection::listPage(
+    const QString &cwd,
+    const QString &cursor,
+    QJsonArray listed,
+    const QObject *context,
+    Listed done
+)
+{
+    QJsonObject params{{u"cwd"_s, cwd}};
+    if (!cursor.isEmpty()) {
+        params.insert(u"cursor"_s, cursor);
+    }
+    m_rpc->request(
+        u"session/list"_s,
+        params,
+        context,
+        [this, cwd, listed = std::move(listed), context, done = std::move(done)](
+            std::expected<QJsonValue, sdk::JsonRpc::Error> answer
+        ) mutable {
+            if (!answer) {
+                done(std::unexpected{answer.error().message});
+                return;
+            }
+            const QJsonObject result{answer->toObject()};
+            for (const auto &session : result.value(u"sessions"_s).toArray()) {
+                listed.append(session);
+            }
+            const QString next{result.value(u"nextCursor"_s).toString()};
+            if (next.isEmpty() || listed.size() >= kListedAtMost || m_state != State::Ready) {
+                done(std::move(listed));
+                return;
+            }
+            listPage(cwd, next, std::move(listed), context, std::move(done));
+        }
+    );
+}
+
 void AgentConnection::initialized(const QJsonObject &result)
 {
     const qint32 version{result.value(u"protocolVersion"_s).toInt()};
@@ -96,20 +290,21 @@ void AgentConnection::initialized(const QJsonObject &result)
     const QJsonObject capabilities{result.value(u"agentCapabilities"_s).toObject()};
     m_canLoad = capabilities.value(u"loadSession"_s).toBool();
     m_embedsContext = capabilities.value(u"promptCapabilities"_s).toObject().value(u"embeddedContext"_s).toBool();
-    for (const auto &value : result.value(u"authMethods"_s).toArray()) {
-        const QJsonObject method{value.toObject()};
-        // A terminal sign-in is the client's to run: not offered (no auth.terminal).
-        if (method.value(u"type"_s).toString(u"agent"_s) != u"agent"_s) {
-            continue;
-        }
-        m_authMethods.append(QVariantMap{
-            {u"id"_s, method.value(u"id"_s).toString()},
-            {u"name"_s, method.value(u"name"_s).toString()},
-            {u"description"_s, method.value(u"description"_s).toString()},
-        });
-    }
+    const QJsonObject sessions{capabilities.value(u"sessionCapabilities"_s).toObject()};
+    m_canList = offers(sessions, u"list"_s);
+    m_canDelete = offers(sessions, u"delete"_s);
+    m_canResume = offers(sessions, u"resume"_s);
+    m_canClose = offers(sessions, u"close"_s);
+    m_canSetTitle = offers(sessions, u"title"_s);
+    m_takesSystemPrompt = offers(sessions, u"systemPrompt"_s);
+    m_authMethods = authMethodsFrom(result.value(u"authMethods"_s).toArray());
+    const QJsonObject auth{capabilities.value(u"auth"_s).toObject()};
+    m_tellsAuthStatus = offers(auth, u"status"_s);
+    m_canLogout = offers(auth, u"logout"_s);
     m_state = State::Ready;
     emit stateChanged();
+    settle();
+    refreshAuthStatus();
 }
 
 void AgentConnection::requested(const QVariant &id, const QString &method, const QVariant &params)
@@ -129,6 +324,10 @@ void AgentConnection::requested(const QVariant &id, const QString &method, const
 
 void AgentConnection::notified(const QString &method, const QVariant &params)
 {
+    if (method == u"auth/status_update"_s) {
+        setAuth(authStatusFrom(objectOf(params)));
+        return;
+    }
     if (method != u"session/update"_s) {
         return;
     }
@@ -156,6 +355,7 @@ void AgentConnection::fail(const QString &error)
     m_state = State::Failed;
     m_error = error;
     emit stateChanged();
+    settle();
 }
 
 } // namespace kode::plugins::agents

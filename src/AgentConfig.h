@@ -17,7 +17,8 @@ inline constexpr auto reviewEditsKey = "plugins/agents/settings/reviewEdits";
 // An agent the user configured (docs/AGENTS.md, stage A1): how Kode starts
 // it. `templateId` names the registry's entry it was filled from, empty for
 // <Custom>; `arguments` is kept as typed, split as a shell would when the
-// agent starts; `environment` holds NAME=value changes.
+// agent starts; `environment` holds NAME=value changes; `instructions` go to
+// each session where the agent takes them (A5: systemPrompt).
 struct AgentConfig {
     QString name;
     QString templateId;
@@ -25,6 +26,7 @@ struct AgentConfig {
     QString executable;
     QString arguments;
     QStringList environment;
+    QString instructions;
 
     bool operator==(const AgentConfig &) const = default;
 };
