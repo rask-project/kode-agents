@@ -495,17 +495,23 @@ Item {
                     id: promptScroll
 
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.min(140, prompt.implicitHeight)
-                    contentHeight: prompt.implicitHeight
-                    contentWidth: width
+                    // Grows with the text up to 8 lines, then scrolls (the TextArea keeps the caret in view).
+                    Layout.preferredHeight: Math.min(prompt.implicitHeight, Math.ceil(8 * fontMetrics.lineSpacing) + prompt.topPadding + prompt.bottomPadding)
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: OverlayScrollBar {}
 
-                    T.TextArea {
+                    FontMetrics {
+                        id: fontMetrics
+
+                        font: prompt.font
+                    }
+
+                    TextArea.flickable: T.TextArea {
                         id: prompt
 
-                        width: promptScroll.width
+                        // The template leaves its size to a style.
+                        implicitHeight: contentHeight + topPadding + bottomPadding
                         leftPadding: 4
                         rightPadding: 4
                         topPadding: 4
@@ -518,12 +524,6 @@ Item {
                         selectedTextColor: SystemColors.label
                         placeholderText: enabled ? (conversation.chat.commands.length > 0 ? qsTr("Ask %1, or type / for commands").arg(conversation.chat.agentName) : qsTr("Ask %1").arg(conversation.chat.agentName)) : ""
                         placeholderTextColor: SystemColors.tertiaryLabel
-                        onCursorRectangleChanged: {
-                            if (cursorRectangle.y < promptScroll.contentY)
-                                promptScroll.contentY = cursorRectangle.y;
-                            else if (cursorRectangle.y + cursorRectangle.height > promptScroll.contentY + promptScroll.height)
-                                promptScroll.contentY = cursorRectangle.y + cursorRectangle.height - promptScroll.height;
-                        }
                         Keys.onPressed: event => {
                             if (!commandList.shown)
                                 return;
