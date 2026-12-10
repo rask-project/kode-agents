@@ -11,7 +11,7 @@ Plugins > Agents — each from the registry's template (with its icon) or
 `<Custom>`: name, executable, arguments, environment changes. Only the
 `npx`/`uvx` distributions are filled in; a binary's is listed as such.
 
-Stage A2 (under way): the Agent page in the right panel — the folder's
+Stage A2: the Agent page in the right panel — the folder's
 sessions as tabs, with any of them (the agents listed with their icons, a
 click opens one; several sessions of an agent share its process): messages (Markdown through the
 Markdown plugin), thoughts, tool calls, the plan, permission requests as
