@@ -101,6 +101,8 @@ end; a Stop keeps them. The magnifying glass finds in the conversation: the mess
 marked (Rask's `TextMarks`, the Markdown plugin's `marked`), Return and ⇧Return through them. The share button exports the conversation as
 Markdown: a new document (SDK 1.16's `Workspace.openNew()`) or a file.
 
+How to use it: [`docs/GUIDE.md`](docs/GUIDE.md).
+
 ## Building
 
 Against Kode's plugin SDK: the `KodeSdk-<version>-macos-arm64.tar.xz` of a
