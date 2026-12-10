@@ -29,6 +29,9 @@ public:
     Chats &operator=(Chats &&) = delete;
 
     [[nodiscard]] Q_INVOKABLE kode::plugins::agents::ChatTabs *at(const QUrl &folder);
+    // A notification of a session clicked (A14, Chat::notificationTag()): its tab made current;
+    // its folder, empty when the tag is not one of a session.
+    Q_INVOKABLE QUrl activate(const QString &tag);
 
 private:
     std::map<QString, std::unique_ptr<ChatTabs>> m_tabs;

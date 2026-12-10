@@ -20,4 +20,21 @@ ChatTabs *Chats::at(const QUrl &folder)
     return tabs.get();
 }
 
+QUrl Chats::activate(const QString &tag)
+{
+    using namespace Qt::StringLiterals;
+    const qsizetype first{tag.indexOf(u'|')};
+    const qsizetype last{tag.lastIndexOf(u'|')};
+    if (!tag.startsWith(u"agents|"_s) || last <= first) {
+        return {};
+    }
+    const QString folder{tag.sliced(first + 1, last - first - 1)};
+    const auto found{m_tabs.find(folder)};
+    if (found == m_tabs.end()) {
+        return {};
+    }
+    found->second->load(tag.sliced(last + 1));
+    return QUrl{folder};
+}
+
 } // namespace kode::plugins::agents

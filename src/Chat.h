@@ -6,6 +6,7 @@
 #include "Terminal.h"
 #include "Transcript.h"
 
+#include <Kode/Sdk/Notification.h>
 #include <Kode/Sdk/Types.h>
 
 #include <QElapsedTimer>
@@ -69,6 +70,9 @@ class Chat : public QObject
     Q_PROPERTY(QVariantList commands READ commands NOTIFY commandsChanged)
     // The context in use and the session's cost ("45k of 200k · $0.42"); empty: not told.
     Q_PROPERTY(QString usage READ usage NOTIFY usageChanged)
+    // Its conversation in view in an active window (the page's): what waits for the user is told
+    // only when not (A14), and the status bar's word of it goes once it is.
+    Q_PROPERTY(bool watched READ watched WRITE setWatched NOTIFY watchedChanged)
     // What the next prompt sends along, by label.
     Q_PROPERTY(QStringList attachments READ attachments NOTIFY attachmentsChanged)
     // A12: the folder's files matching what follows an `@` in the composer, best first: each
@@ -121,6 +125,10 @@ public:
     [[nodiscard]] bool takesAudio() const;
     [[nodiscard]] const AgentConnection *connection() const { return m_connection; }
     [[nodiscard]] QString sessionId() const { return m_sessionId; }
+    [[nodiscard]] bool watched() const noexcept { return m_watched; }
+    void setWatched(bool watched);
+    // What its notifications are tagged with (Chats::activate() finds it again).
+    [[nodiscard]] QString notificationTag() const;
 
     Q_INVOKABLE void send(const QString &text);
     // The active document ("document"), its selection ("selection") or its problems
@@ -208,6 +216,7 @@ signals:
     void optionsChanged();
     void commandsChanged();
     void usageChanged();
+    void watchedChanged();
     void attachmentsChanged();
     void mentionsChanged();
 
@@ -224,6 +233,9 @@ private:
     bool applySessionUpdate(const QJsonObject &update);
     void countWriting(const QJsonObject &update);
     void turnEnded(const QJsonObject &result);
+    // The agent waits for the user (a turn's end, a permission, a write to review, a question, a
+    // sign-in) while the user is elsewhere: the status bars and the system told.
+    void tell(const QString &title, const QString &body);
     void replaceConfigOptions(const QJsonArray &configOptions);
     void setOptions(QVariantList options);
     void setState(const QString &state, const QString &error = {});
@@ -285,6 +297,7 @@ private:
     [[nodiscard]] QString cwd() const;
 
     QPointer<AgentConnection> m_connection;
+    sdk::Notification m_finished;
     std::vector<std::unique_ptr<Terminal>> m_terminals;
     Transcript m_transcript;
     // The subagents' conversations, by session.
@@ -319,6 +332,7 @@ private:
     bool m_follow{false};
     // The title is the user's.
     bool m_named{false};
+    bool m_watched{false};
 };
 
 // The folder's past sessions, newest first: each {id, agent, title, updated}.

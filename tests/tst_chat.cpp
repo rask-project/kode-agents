@@ -1,6 +1,7 @@
 #include "AgentConfig.h"
 #include "Chat.h"
 #include "ChatTabs.h"
+#include "Chats.h"
 #include "McpServers.h"
 #include "SessionOptions.h"
 #include "SignIn.h"
@@ -160,6 +161,11 @@ public:
     [[nodiscard]] QObject *service(const QString &) const override { return nullptr; }
     void setBadge(const QString &, const QUrl &, const QString &) override {}
     void setContext(const QString &, const QString &) override {}
+    void notify(const QString &title, const QString &body, const QString &tag) override
+    {
+        notified.append({title, body, tag});
+    }
+    QList<QStringList> notified;
     void showPage(const QString &) override {}
     void registerCommand(Command &) override {}
 };
@@ -708,6 +714,47 @@ private slots:
         chat.send("hi");
         QTRY_COMPARE(chat.state(), QString("ready"));
         QCOMPARE(transcript.items().at(rowOf(transcript, "stats")).status, QString());
+    }
+
+    // docs/AGENTS.md, A14: a turn's end told while the user is elsewhere.
+    void tellsATurnsEndWhenNotWatched()
+    {
+        Chats chats;
+        ChatTabs &tabs{*chats.at(QUrl::fromLocalFile(m_folder.path()))};
+        tabs.open(0);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        m_host.notified.clear();
+
+        chat.setWatched(true);
+        chat.send("hi");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QVERIFY(m_host.notified.isEmpty());
+
+        chat.setWatched(false);
+        chat.send("hi");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(m_host.notified.size(), 1);
+        QCOMPARE(m_host.notified.at(0).at(0), QString("Stand-in finished"));
+        QCOMPARE(m_host.notified.at(0).at(2), chat.notificationTag());
+        // Clicked: its folder, its tab made current.
+        tabs.open(0);
+        QCOMPARE(tabs.current(), 1);
+        QCOMPARE(chats.activate(chat.notificationTag()), QUrl::fromLocalFile(m_folder.path()));
+        QCOMPARE(tabs.current(), 0);
+        QVERIFY(chats.activate("other|x").isEmpty());
+
+        // Asked for a permission while elsewhere: told at once, then the turn's end.
+        m_host.notified.clear();
+        const Transcript &transcript{*chat.transcript()};
+        chat.send("permission");
+        QTRY_VERIFY(rowOf(transcript, "permission") >= 0);
+        QCOMPARE(m_host.notified.size(), 1);
+        QCOMPARE(m_host.notified.at(0).at(0), QString("Stand-in asks for permission"));
+        QCOMPARE(m_host.notified.at(0).at(1), QString("Edit notes.txt"));
+        chat.answerPermission(static_cast<qint32>(rowOf(transcript, "permission")), "allow", "Allow");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(m_host.notified.size(), 2);
     }
 
     void saysWhyAnAgentDidNotStart()

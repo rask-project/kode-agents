@@ -581,12 +581,12 @@ Item {
                 model: page.tabs
 
                 delegate: Conversation {
-                    id: tab
+                    id: conversationTab
 
                     required property int index
 
                     // Ask Agent: the session shown takes the focus.
-                    focusAsked: page.tabs.focusAsked && tab.index === page.tabs.current
+                    focusAsked: page.tabs.focusAsked && conversationTab.index === page.tabs.current
                     onFocusTaken: page.tabs.focusTaken()
                 }
             }

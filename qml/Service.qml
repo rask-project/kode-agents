@@ -17,4 +17,17 @@ PluginService {
             service.Plugin.showPage("AgentPage");
         }
     }
+
+    // A turn's end told while the user was elsewhere (A14), clicked: its window and session shown.
+    Connections {
+        function onNotificationActivated(tag: string) {
+            const folder = Chats.activate(tag);
+            if (folder.toString() === "")
+                return;
+            Workspace.openFolder(folder);
+            Qt.callLater(() => service.Plugin.showPage("AgentPage"));
+        }
+
+        target: Workspace
+    }
 }

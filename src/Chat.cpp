@@ -190,6 +190,7 @@ Chat::Chat(AgentConnection &connection, QUrl folder, Past past, QObject *parent)
     });
     connect(&m_transcript, &Transcript::placeReached, this, &Chat::placeReached);
     connect(&connection, &AgentConnection::stateChanged, this, &Chat::connectionChanged);
+    m_finished.setActive(false);
     if (const sdk::Workspace *const workspace{sdk::Workspace::shared()}; workspace != nullptr) {
         connect(workspace, &sdk::Workspace::activeDocumentChanged, this, [this]() {
             m_viewRemoved.clear();
@@ -409,6 +410,9 @@ void Chat::send(const QString &text)
             m_transcript.addNotice(tr("The agent stopped: it reached its limit."));
         }
         turnEnded(answer ? answer->toObject() : QJsonObject{});
+        if (!answer || answer->toObject().value(u"stopReason"_s).toString() != u"cancelled"_s) {
+            tell(tr("%1 finished").arg(agentName()), m_title);
+        }
         remember();
         setState(u"ready"_s);
     });
@@ -729,6 +733,7 @@ void Chat::elicitationRequested(const QVariant &id, const QJsonObject &request)
         mode == u"url"_s ? request.value(u"url"_s).toString() : QString{},
         request.value(u"elicitationId"_s).toString()
     );
+    tell(tr("%1 asks you").arg(agentName()), request.value(u"message"_s).toString());
 }
 
 void Chat::elicitationCompleted(const QString &elicitationId)
@@ -933,6 +938,35 @@ void Chat::turnEnded(const QJsonObject &result)
     }
 }
 
+void Chat::setWatched(bool watched)
+{
+    if (m_watched == watched) {
+        return;
+    }
+    m_watched = watched;
+    if (watched) {
+        m_finished.setActive(false);
+    }
+    emit watchedChanged();
+}
+
+QString Chat::notificationTag() const
+{
+    return u"agents|"_s + m_folder.toString() + u'|' + m_sessionId;
+}
+
+void Chat::tell(const QString &title, const QString &body)
+{
+    if (m_watched) {
+        return;
+    }
+    m_finished.setText(body.isEmpty() ? title : u"%1: %2"_s.arg(title, body));
+    m_finished.setActive(true);
+    if (sdk::Workspace *const workspace{sdk::Workspace::shared()}; workspace != nullptr) {
+        workspace->notify(title, body, notificationTag());
+    }
+}
+
 void Chat::sessionUpdate(const QString &sessionId, const QJsonObject &update)
 {
     // A subagent announced: its updates come here too, into its own conversation.
@@ -1016,7 +1050,9 @@ bool Chat::requestCancelled(const QVariant &requestId)
 
 void Chat::permissionRequested(const QVariant &id, const QJsonObject &request)
 {
-    m_transcript.addPermission(id, request.value(u"toolCall"_s).toObject(), request.value(u"options"_s).toArray());
+    const QJsonObject toolCall{request.value(u"toolCall"_s).toObject()};
+    m_transcript.addPermission(id, toolCall, request.value(u"options"_s).toArray());
+    tell(tr("%1 asks for permission").arg(agentName()), toolCall.value(u"title"_s).toString());
 }
 
 void Chat::clientRequest(const QVariant &id, const QString &method, const QJsonObject &params)
@@ -1070,6 +1106,7 @@ void Chat::writeFile(const QVariant &id, const QJsonObject &params)
                 return;
             }
             m_writes.append(write);
+            tell(tr("%1 wants to change a file").arg(agentName()), path);
         });
     }};
     if (const sdk::DocumentRef *const document{openDocument(pending.url)}; document != nullptr) {
@@ -1463,9 +1500,13 @@ void Chat::setTitle(const QString &title)
 
 void Chat::setState(const QString &state, const QString &error)
 {
+    const bool signIn{state == u"authenticate"_s && m_state != u"authenticate"_s && m_state != u"signingIn"_s};
     m_state = state;
     m_error = error;
     emit stateChanged();
+    if (signIn) {
+        tell(tr("%1 needs you to sign in").arg(agentName()), {});
+    }
 }
 
 void Chat::remember()

@@ -87,6 +87,11 @@ changes accepted written, the agent told which were left out; Undo Turn under
 a turn's stats puts back every file the turn changed (its writes and the
 agent's own edits), those changed since listed as not restored.
 
+Stage A14 (under way): what waits for the user while the conversation is not
+in view in an active window — a turn's end, a permission, a write to review,
+a question, a sign-in — is told in Kode's status bar and by a system
+notification (SDK 1.15's `Workspace.notify()`), whose click shows the session.
+
 ## Building
 
 Against Kode's plugin SDK: the `KodeSdk-<version>-macos-arm64.tar.xz` of a

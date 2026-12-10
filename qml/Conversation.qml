@@ -38,6 +38,14 @@ Item {
     Component.onCompleted: takeFocus()
 
     readonly property bool dark: Application.styleHints.colorScheme === Qt.ColorScheme.Dark
+
+    // In view in an active window: a turn's end is told only otherwise (A14); not once the page goes.
+    Binding {
+        target: conversation.chat
+        property: "watched"
+        value: conversation.visible && conversation.Window.active
+    }
+    Component.onDestruction: conversation.chat.watched = false
     // The Markdown plugin's view (this one's dependency); plain text without it. Parented:
     // the JavaScript engine collects a component it owns, leaving the agent's messages blank.
     readonly property Component markdownView: Qt.createComponent("KodePlugins.Markdown", "MarkdownView", Component.PreferSynchronous, conversation)
