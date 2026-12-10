@@ -580,7 +580,15 @@ Item {
             Repeater {
                 model: page.tabs
 
-                delegate: Conversation {}
+                delegate: Conversation {
+                    id: tab
+
+                    required property int index
+
+                    // Ask Agent: the session shown takes the focus.
+                    focusAsked: page.tabs.focusAsked && tab.index === page.tabs.current
+                    onFocusTaken: page.tabs.focusTaken()
+                }
             }
         }
     }

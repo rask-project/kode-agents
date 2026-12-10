@@ -22,6 +22,20 @@ Item {
     id: conversation
 
     required property Chat chat
+    // Ask Agent (A12): the composer to be focused, once it takes text.
+    property bool focusAsked
+
+    signal focusTaken
+
+    function takeFocus() {
+        if (!conversation.focusAsked || !prompt.enabled)
+            return;
+        prompt.forceActiveFocus();
+        conversation.focusTaken();
+    }
+
+    onFocusAskedChanged: takeFocus()
+    Component.onCompleted: takeFocus()
 
     readonly property bool dark: Application.styleHints.colorScheme === Qt.ColorScheme.Dark
     // The Markdown plugin's view (this one's dependency); plain text without it. Parented:
@@ -304,6 +318,105 @@ Item {
             }
         }
 
+        // The folder's files while an @name is typed: ↑↓ choose, Tab or Return attach it.
+        Rectangle {
+            id: mentionList
+
+            property int current: 0
+            // Where the `@` is; -1: none being typed.
+            property int start: -1
+            readonly property var matches: conversation.chat.mentions
+            readonly property bool shown: start >= 0 && matches.length > 0 && composer.visible && prompt.activeFocus
+
+            function find() {
+                const before = prompt.text.slice(0, prompt.cursorPosition);
+                const typed = before.match(/(^|\s)@([^\s@]*)$/);
+                mentionList.start = typed ? before.length - typed[2].length - 1 : -1;
+                conversation.chat.findMentions(typed ? typed[2] : "");
+            }
+
+            function dismiss() {
+                mentionList.start = -1;
+                conversation.chat.findMentions("");
+            }
+
+            // The `@name` taken out of the text, the file attached.
+            function complete() {
+                const url = mentionList.matches[mentionList.current].url;
+                const at = mentionList.start;
+                prompt.remove(at, prompt.cursorPosition);
+                conversation.chat.mention(url);
+            }
+
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(mentionColumn.implicitHeight, 280) + 8
+            visible: shown
+            radius: 10
+            color: conversation.dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.05)
+            onMatchesChanged: mentionList.current = 0
+
+            ListView {
+                id: mentionColumn
+
+                anchors.fill: parent
+                anchors.margins: 4
+                implicitHeight: contentHeight
+                clip: true
+                model: mentionList.matches
+                currentIndex: mentionList.current
+                spacing: 2
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: OverlayScrollBar {}
+                onCurrentIndexChanged: mentionColumn.positionViewAtIndex(mentionColumn.currentIndex, ListView.Contain)
+
+                delegate: Rectangle {
+                    id: mention
+
+                    required property var modelData
+                    required property int index
+
+                    readonly property bool chosen: mention.index === mentionList.current
+
+                    width: ListView.view.width
+                    height: mentionRow.implicitHeight + 10
+                    radius: 6
+                    color: mention.chosen ? SystemColors.controlAccent : "transparent"
+
+                    RowLayout {
+                        id: mentionRow
+
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: 8
+                        width: parent.width - 16
+                        spacing: 6
+
+                        Label {
+                            text: mention.modelData.name
+                            textFormat: Text.PlainText
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
+                            color: mention.chosen ? "white" : SystemColors.label
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: mention.modelData.path
+                            textFormat: Text.PlainText
+                            elide: Text.ElideMiddle
+                            font.pixelSize: 11
+                            color: mention.chosen ? Qt.rgba(1, 1, 1, 0.7) : SystemColors.tertiaryLabel
+                        }
+                    }
+
+                    TapHandler {
+                        onTapped: {
+                            mentionList.current = mention.index;
+                            mentionList.complete();
+                        }
+                    }
+                }
+            }
+        }
+
         // The prompt, in macOS's filled style: its text, then the session's settings, the
         // context in use and Send (Stop during a turn) in a row inside it.
         Rectangle {
@@ -457,15 +570,34 @@ Item {
                         topPadding: 4
                         bottomPadding: 4
                         enabled: conversation.chat.state === "ready" || conversation.chat.state === "busy"
+                        onEnabledChanged: conversation.takeFocus()
+                        // `@` (A12): the files matching what follows it, while the caret is there.
+                        onTextChanged: mentionList.find()
+                        onCursorPositionChanged: mentionList.find()
                         wrapMode: TextEdit.Wrap
                         font.pixelSize: 13
                         color: SystemColors.label
                         selectionColor: SystemColors.selectedTextBackground
                         selectedTextColor: SystemColors.label
-                        placeholderText: enabled ? (conversation.chat.commands.length > 0 ? qsTr("Ask %1, or type / for commands").arg(conversation.chat.agentName) : qsTr("Ask %1").arg(conversation.chat.agentName)) : ""
+                        placeholderText: enabled ? (conversation.chat.commands.length > 0 ? qsTr("Ask %1, @ for files, / for commands").arg(conversation.chat.agentName) : qsTr("Ask %1, @ for files").arg(conversation.chat.agentName)) : ""
                         placeholderTextColor: SystemColors.tertiaryLabel
                         Keys.onPressed: event => {
                             if (event.matches(StandardKey.Paste) && conversation.chat.pasteMedia()) {
+                                event.accepted = true;
+                                return;
+                            }
+                            if (mentionList.shown) {
+                                if (event.key === Qt.Key_Down) {
+                                    mentionList.current = (mentionList.current + 1) % mentionList.matches.length;
+                                } else if (event.key === Qt.Key_Up) {
+                                    mentionList.current = (mentionList.current + mentionList.matches.length - 1) % mentionList.matches.length;
+                                } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                    mentionList.complete();
+                                } else if (event.key === Qt.Key_Escape) {
+                                    mentionList.dismiss();
+                                } else {
+                                    return;
+                                }
                                 event.accepted = true;
                                 return;
                             }

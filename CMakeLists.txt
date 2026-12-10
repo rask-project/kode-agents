@@ -52,6 +52,7 @@ kode_add_plugin(kodeplugin_agents
         qml/Conversation.qml
         qml/ElicitationCard.qml
         qml/McpServersPage.qml
+        qml/Service.qml
         qml/SettingsPage.qml
     SOURCES
         # src

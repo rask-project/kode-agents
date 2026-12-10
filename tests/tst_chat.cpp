@@ -130,6 +130,16 @@ public:
     [[nodiscard]] bool labelColumn(quint64) const override { return false; }
     void setLabelColumn(quint64, bool) override {}
     void open(const QUrl &, qint32, qint32) override {}
+    void findFiles(
+        const QUrl &folder,
+        const QString &query,
+        qint32,
+        const QObject *,
+        const std::function<void(QList<QUrl>)> &done
+    ) override
+    {
+        done({QUrl::fromLocalFile(folder.toLocalFile() + "/src/" + query + ".cpp")});
+    }
     void preview(const QUrl &file, qint32 line) override
     {
         previews.append(file.fileName() + ':' + QString::number(line));
@@ -405,6 +415,34 @@ private slots:
         );
         QCOMPARE(transcript.items().at(rowOf(transcript, "user")).entries.size(), 2);
         QCOMPARE(chat.attachmentIcons().count("photo"), 0);
+        tabs.close(0);
+    }
+
+    void mentionsAndDropsFiles()
+    {
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.open(0);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("ready"));
+
+        // `@main`: the folder's files, by their path in it; one chosen attached.
+        chat.findMentions("main");
+        QCOMPARE(chat.mentions().size(), 1);
+        const QVariantMap found{chat.mentions().at(0).toMap()};
+        QCOMPARE(found.value("path").toString(), QString("src/main.cpp"));
+        chat.mention(found.value("url").toUrl());
+        QVERIFY(chat.mentions().isEmpty());
+        QVERIFY(chat.attachments().contains("main.cpp"));
+
+        // A file dropped that is not an image: a link too.
+        chat.attachFiles({QUrl::fromLocalFile(m_folder.filePath("notes.txt"))});
+        QVERIFY(chat.attachments().contains("notes.txt"));
+
+        // Ask Agent with nothing selected: the composer asked for, then taken.
+        tabs.ask();
+        QVERIFY(tabs.focusAsked());
+        tabs.focusTaken();
+        QVERIFY(!tabs.focusAsked());
         tabs.close(0);
     }
 

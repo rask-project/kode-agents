@@ -76,6 +76,11 @@ their line), and Follow (the eye in the tabs' bar) previews each new place of
 a running call in the editor, the focus left in the conversation (SDK 1.12's
 `Workspace.preview()`).
 
+Stage A12: from the editor — Ask Agent (the editor's right-click menu,
+⌘⌥⌃A) attaches the selection and focuses the composer, `@` completes the
+folder's files by name (SDK 1.13's `Files::find()`), and files dropped from
+the Finder or Kode's sidebar go as links.
+
 ## Building
 
 Against Kode's plugin SDK: the `KodeSdk-<version>-macos-arm64.tar.xz` of a

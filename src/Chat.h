@@ -66,6 +66,9 @@ class Chat : public QObject
     Q_PROPERTY(QString usage READ usage NOTIFY usageChanged)
     // What the next prompt sends along, by label.
     Q_PROPERTY(QStringList attachments READ attachments NOTIFY attachmentsChanged)
+    // A12: the folder's files matching what follows an `@` in the composer, best first: each
+    // {url, name, path} (path relative to the folder).
+    Q_PROPERTY(QVariantList mentions READ mentions NOTIFY mentionsChanged)
     // The first of them is the document in view, sent along unless removed.
     Q_PROPERTY(bool viewAttached READ viewAttached NOTIFY attachmentsChanged)
     // Each one's SF Symbol, and an image's thumbnail (a data: URL; empty for the rest).
@@ -121,7 +124,17 @@ public:
     Q_INVOKABLE void removeAttachment(qint32 index);
     // Images and audio files (dropped, chosen), each read on a worker; what is not one, or not
     // taken by the agent, refused with why.
+    // Images and audio as their bytes (A8), any other file as a link (A12: dropped from the
+    // Finder or the sidebar).
     Q_INVOKABLE void attachFiles(const QList<QUrl> &urls);
+    // `@` (A12): the files matching `query` into `mentions`; one chosen attached as a link.
+    Q_INVOKABLE void findMentions(const QString &query);
+    Q_INVOKABLE void mention(const QUrl &file);
+    [[nodiscard]] const QVariantList &mentions() const noexcept { return m_mentions; }
+    // Ask Agent (A12): what is attached, replacing the same of the same file.
+    void addAttachment(Attachment attachment);
+    // The active split's selection, else nothing.
+    [[nodiscard]] static std::optional<Attachment> activeSelection();
     // ⌘V in the composer: the clipboard's image or media files attached; false: none there (the
     // text is pasted as usual).
     Q_INVOKABLE bool pasteMedia();
@@ -187,6 +200,7 @@ signals:
     void commandsChanged();
     void usageChanged();
     void attachmentsChanged();
+    void mentionsChanged();
 
 private:
     void placeReached(const QString &path, qint32 line) const;
@@ -238,6 +252,7 @@ private:
     WritingMeter m_writing;
     QVariantList m_options;
     QVariantList m_commands;
+    QVariantList m_mentions;
     QList<Attachment> m_attachments;
     // The document in view the user removed, until another is in view.
     QUrl m_viewRemoved;

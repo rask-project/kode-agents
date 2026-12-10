@@ -94,6 +94,26 @@ void ChatTabs::setFollow(bool follow)
     emit followChanged();
 }
 
+void ChatTabs::ask()
+{
+    std::optional<Attachment> selection{Chat::activeSelection()};
+    if (Chat *const chat{currentChat()}; chat != nullptr && selection) {
+        chat->addAttachment(*std::move(selection));
+    } else if (chat == nullptr) {
+        m_asked = std::move(selection);
+    }
+    m_focusAsked = true;
+    emit focusAskedChanged();
+}
+
+void ChatTabs::focusTaken()
+{
+    if (m_focusAsked) {
+        m_focusAsked = false;
+        emit focusAskedChanged();
+    }
+}
+
 void ChatTabs::setCurrent(qint32 current)
 {
     const qint32 shown{current < 0 || std::cmp_greater_equal(current, m_tabs.size()) ? -1 : current};
@@ -445,6 +465,9 @@ void ChatTabs::add(const AgentConfig &agent, const Chat::Past &past)
     AgentConnection &connection{connectionFor(agent)};
     auto chat{std::make_unique<Chat>(connection, m_folder, past)};
     chat->setFollow(follow());
+    if (std::optional<Attachment> asked{std::exchange(m_asked, std::nullopt)}; asked) {
+        chat->addAttachment(*std::move(asked));
+    }
     // Ours: QML would collect what a model's role returns.
     QJSEngine::setObjectOwnership(chat.get(), QJSEngine::CppOwnership);
     const Chat *const added{chat.get()};

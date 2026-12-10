@@ -48,6 +48,8 @@ constexpr qint64 kInvalidParams{-32602};
 constexpr qint64 kAuthRequired{-32000};
 // JSON-RPC's "request cancelled" ($/cancel_request).
 constexpr qint64 kRequestCancelled{-32800};
+// The files an `@` offers.
+constexpr qint32 kMentions{12};
 
 // The document open on `url` with its text read; none: the file is read or written.
 sdk::DocumentRef *openDocument(const QUrl &url)
@@ -510,12 +512,11 @@ void Chat::attachFiles(const QList<QUrl> &urls)
     const bool images{takesImages()};
     const bool audio{takesAudio()};
     for (const QUrl &url : urls) {
-        if (!url.isLocalFile()) {
-            m_attachmentError = tr("Only files on this Mac can be sent.");
-            emit attachmentsChanged();
-            continue;
+        if (url.isLocalFile() && isMediaFile(url.toLocalFile())) {
+            prepare([path = url.toLocalFile(), images, audio] { return mediaAttachment(path, images, audio); });
+        } else {
+            addAttachment(Attachment{.url = url, .name = url.fileName()});
         }
-        prepare([path = url.toLocalFile(), images, audio] { return mediaAttachment(path, images, audio); });
     }
 }
 
@@ -578,15 +579,54 @@ void Chat::attach(const QString &kind)
     } else {
         attachment = Attachment{.url = document->url(), .name = document->name()};
     }
-    if (!attachment) {
-        return;
+    if (attachment) {
+        addAttachment(*std::move(attachment));
     }
+}
+
+void Chat::addAttachment(Attachment attachment)
+{
     // Attached again: the newer replaces it.
     m_attachments.removeIf([&attachment](const Attachment &other) {
-        return other.kind == attachment->kind && other.url == attachment->url;
+        return other.kind == attachment.kind && other.url == attachment.url;
     });
-    m_attachments.append(*std::move(attachment));
+    m_attachments.append(std::move(attachment));
     emit attachmentsChanged();
+}
+
+std::optional<Attachment> Chat::activeSelection()
+{
+    const sdk::Workspace *const workspace{sdk::Workspace::shared()};
+    return workspace == nullptr ? std::nullopt : selectionOf(workspace->activeView());
+}
+
+void Chat::findMentions(const QString &query)
+{
+    if (query.isEmpty()) {
+        m_mentions.clear();
+        emit mentionsChanged();
+        return;
+    }
+    const QString root{m_folder.path() + u'/'};
+    sdk::Files::find(m_folder, query, kMentions, this, [this, root](const QList<QUrl> &files) {
+        m_mentions.clear();
+        for (const QUrl &file : files) {
+            const QString path{file.path()};
+            m_mentions.append(QVariantMap{
+                {u"url"_s, file},
+                {u"name"_s, file.fileName()},
+                {u"path"_s, path.startsWith(root) ? path.sliced(root.size()) : path},
+            });
+        }
+        emit mentionsChanged();
+    });
+}
+
+void Chat::mention(const QUrl &file)
+{
+    addAttachment(Attachment{.url = file, .name = file.fileName()});
+    m_mentions.clear();
+    emit mentionsChanged();
 }
 
 void Chat::removeAttachment(qint32 index)

@@ -5,9 +5,15 @@
   "description": "AI agents over the Agent Client Protocol: a conversation in Kode, its files and commands answered by Kode.",
   "repository": "https://github.com/rask-project/kode-agents",
   "license": "MIT",
-  "sdk": "1.12",
+  "sdk": "1.13",
   "module": "KodePlugins.Agents",
   "icon": "sparkles",
+  "service": "Service",
+  "activation": {
+    "commands": [
+      "agents.ask"
+    ]
+  },
   "depends": [
     "markdown"
   ],
@@ -20,6 +26,15 @@
         "at": "right"
       }
     ],
-    "settingsPage": "SettingsPage"
+    "settingsPage": "SettingsPage",
+    "commands": [
+      {
+        "id": "agents.ask",
+        "title": "Ask Agent",
+        "icon": "sparkles",
+        "menu": "editor/context",
+        "shortcut": "Ctrl+Alt+Meta+A"
+      }
+    ]
   }
 }

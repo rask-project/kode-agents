@@ -28,6 +28,8 @@ class ChatTabs : public QAbstractListModel
     Q_PROPERTY(qint32 current READ current WRITE setCurrent NOTIFY currentChanged)
     // A11: the agents' reads and edits previewed in the editor as they happen; kept in settings.
     Q_PROPERTY(bool follow READ follow WRITE setFollow NOTIFY followChanged)
+    // Ask Agent (A12) wants the composer focused: the page takes it, then focusTaken().
+    Q_PROPERTY(bool focusAsked READ focusAsked NOTIFY focusAskedChanged)
     Q_PROPERTY(kode::plugins::agents::Chat *currentChat READ currentChat NOTIFY currentChanged)
     // The configured agent (Settings' row) whose sessions are shown, started for them; -1: none.
     Q_PROPERTY(qint32 browsing READ browsing NOTIFY browsingChanged)
@@ -68,6 +70,11 @@ public:
     [[nodiscard]] qint32 current() const noexcept { return m_current; }
     [[nodiscard]] bool follow() const;
     void setFollow(bool follow);
+    // Ask Agent: the editor's selection attached to the session shown (else to the next one
+    // opened), the composer to be focused.
+    Q_INVOKABLE void ask();
+    [[nodiscard]] bool focusAsked() const noexcept { return m_focusAsked; }
+    Q_INVOKABLE void focusTaken();
     void setCurrent(qint32 current);
     [[nodiscard]] Chat *currentChat() const;
     // The folder's past sessions, newest first: each {id, agent, title, updated, listed,
@@ -109,6 +116,7 @@ public:
 signals:
     void currentChanged();
     void followChanged();
+    void focusAskedChanged();
     void sessionsChanged();
     void browsingChanged();
     // A request about past sessions failed: why.
@@ -135,14 +143,17 @@ private:
     QHash<quint64, const AgentConnection *> m_holds;
     AgentConfig m_browsingAgent;
     QUrl m_folder;
+    // Ask Agent's selection, while no session is shown: the next one opened gets it.
+    std::optional<Attachment> m_asked;
     QString m_browsingState;
     QString m_browsingError;
     quint64 m_holdSerial{0};
     // The hold on the agent being browsed; 0: none.
     quint64 m_browsingHold{0};
     qint32 m_browsing{-1};
-    bool m_browsingSigningIn{false};
     qint32 m_current{-1};
+    bool m_browsingSigningIn{false};
+    bool m_focusAsked{false};
 };
 
 } // namespace kode::plugins::agents
