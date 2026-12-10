@@ -369,6 +369,11 @@ void Chat::cancelSignIn()
 
 void Chat::send(const QString &text)
 {
+    if (m_state == u"busy"_s && !text.trimmed().isEmpty()) {
+        m_queued.append(text);
+        emit queuedChanged();
+        return;
+    }
     if (m_state != u"ready"_s || rpc() == nullptr || text.trimmed().isEmpty() || m_preparing > 0) {
         return;
     }
@@ -399,23 +404,33 @@ void Chat::send(const QString &text)
     m_attachments.clear();
     emit attachmentsChanged();
     rpc()->request(u"session/prompt"_s, params, this, [this](std::expected<QJsonValue, sdk::JsonRpc::Error> answer) {
-        if (!answer) {
-            m_transcript.addNotice(answer.error().message);
-        } else if (const QString reason{answer->toObject().value(u"stopReason"_s).toString()};
-                   reason == u"cancelled"_s) {
-            m_transcript.addNotice(tr("Stopped."));
-        } else if (reason == u"refusal"_s) {
-            m_transcript.addNotice(tr("The agent refused."));
-        } else if (reason == u"max_tokens"_s || reason == u"max_turn_requests"_s) {
-            m_transcript.addNotice(tr("The agent stopped: it reached its limit."));
-        }
-        turnEnded(answer ? answer->toObject() : QJsonObject{});
-        if (!answer || answer->toObject().value(u"stopReason"_s).toString() != u"cancelled"_s) {
-            tell(tr("%1 finished").arg(agentName()), m_title);
-        }
-        remember();
-        setState(u"ready"_s);
+        promptAnswered(answer);
     });
+}
+
+void Chat::promptAnswered(const std::expected<QJsonValue, sdk::JsonRpc::Error> &answer)
+{
+    const QString reason{answer ? answer->toObject().value(u"stopReason"_s).toString() : QString{}};
+    if (!answer) {
+        m_transcript.addNotice(answer.error().message);
+    } else if (reason == u"cancelled"_s) {
+        m_transcript.addNotice(tr("Stopped."));
+    } else if (reason == u"refusal"_s) {
+        m_transcript.addNotice(tr("The agent refused."));
+    } else if (reason == u"max_tokens"_s || reason == u"max_turn_requests"_s) {
+        m_transcript.addNotice(tr("The agent stopped: it reached its limit."));
+    }
+    turnEnded(answer ? answer->toObject() : QJsonObject{});
+    remember();
+    setState(u"ready"_s);
+    if (reason == u"cancelled"_s) {
+        return;
+    }
+    if (answer && !m_queued.isEmpty()) {
+        sendQueued(0);
+        return;
+    }
+    tell(tr("%1 finished").arg(agentName()), m_title);
 }
 
 std::optional<Attachment> Chat::inView() const
@@ -936,6 +951,29 @@ void Chat::turnEnded(const QJsonObject &result)
         m_turns.emplace(turn, std::exchange(m_turnFiles, {}));
         snapshotTurn(turn);
     }
+}
+
+void Chat::editQueued(qint32 index, const QString &text)
+{
+    if (index < 0 || index >= m_queued.size()) {
+        return;
+    }
+    if (text.trimmed().isEmpty()) {
+        m_queued.removeAt(index);
+    } else {
+        m_queued[index] = text;
+    }
+    emit queuedChanged();
+}
+
+void Chat::sendQueued(qint32 index)
+{
+    if (index < 0 || index >= m_queued.size() || m_state != u"ready"_s || m_preparing > 0) {
+        return;
+    }
+    const QString text{m_queued.takeAt(index)};
+    emit queuedChanged();
+    send(text);
 }
 
 void Chat::setWatched(bool watched)

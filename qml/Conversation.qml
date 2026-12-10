@@ -425,6 +425,83 @@ Item {
             }
         }
 
+        // Prompts sent during a turn, waiting for it to end (A14): each editable, × takes it out,
+        // ↑ sends it once no turn runs (after a Stop).
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: composer.visible && conversation.chat.queued.length > 0
+            spacing: 4
+
+            Repeater {
+                model: conversation.chat.queued
+
+                delegate: Rectangle {
+                    id: queuedPrompt
+
+                    required property string modelData
+                    required property int index
+
+                    Layout.fillWidth: true
+                    implicitHeight: queuedRow.implicitHeight + 8
+                    radius: 8
+                    color: Qt.alpha(SystemColors.label, 0.05)
+                    border.width: 1
+                    border.color: Qt.alpha(SystemColors.label, 0.08)
+
+                    RowLayout {
+                        id: queuedRow
+
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 4
+                        spacing: 4
+
+                        IconImage {
+                            name: "clock"
+                            sourceSize.width: 11
+                            sourceSize.height: 11
+                            color: SystemColors.secondaryLabel
+
+                            HelpTag {
+                                text: qsTr("Sent when the turn ends")
+                            }
+                        }
+                        T.TextField {
+                            id: queuedText
+
+                            Layout.fillWidth: true
+                            implicitHeight: contentHeight + topPadding + bottomPadding
+                            topPadding: 2
+                            bottomPadding: 2
+                            text: queuedPrompt.modelData
+                            font.pixelSize: 12
+                            color: SystemColors.label
+                            selectionColor: SystemColors.selectedTextBackground
+                            selectedTextColor: SystemColors.label
+                            onEditingFinished: conversation.chat.editQueued(queuedPrompt.index, queuedText.text)
+                        }
+                        BarButton {
+                            visible: conversation.chat.state === "ready"
+                            icon.name: "arrow.up.circle"
+                            onClicked: conversation.chat.sendQueued(queuedPrompt.index)
+
+                            HelpTag {
+                                text: qsTr("Send now")
+                            }
+                        }
+                        BarButton {
+                            icon.name: "xmark"
+                            onClicked: conversation.chat.editQueued(queuedPrompt.index, "")
+
+                            HelpTag {
+                                text: qsTr("Remove")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // The prompt, in macOS's filled style: its text, then the session's settings, the
         // context in use and Send (Stop during a turn) in a row inside it.
         Rectangle {
@@ -627,7 +704,8 @@ Item {
                         Keys.onReturnPressed: event => {
                             if (event.modifiers & Qt.ShiftModifier) {
                                 event.accepted = false;
-                            } else if (conversation.chat.state === "ready") {
+                            } else if (conversation.chat.state === "ready" || conversation.chat.state === "busy") {
+                                // During a turn: queued.
                                 conversation.send();
                             }
                         }
@@ -760,12 +838,13 @@ Item {
                     T.AbstractButton {
                         id: sendButton
 
-                        readonly property bool stopping: conversation.chat.state === "busy"
+                        // During a turn with nothing typed; with a prompt typed, it queues it.
+                        readonly property bool stopping: conversation.chat.state === "busy" && prompt.text.trim() === ""
 
                         Layout.alignment: Qt.AlignBottom
                         implicitWidth: 22
                         implicitHeight: 22
-                        enabled: stopping || (conversation.chat.state === "ready" && prompt.text.trim() !== "" && conversation.chat.preparing === 0)
+                        enabled: stopping || ((conversation.chat.state === "ready" || conversation.chat.state === "busy") && prompt.text.trim() !== "" && conversation.chat.preparing === 0)
                         onClicked: sendButton.stopping ? conversation.chat.cancel() : conversation.send()
 
                         background: Rectangle {
@@ -784,7 +863,7 @@ Item {
                         }
 
                         HelpTag {
-                            text: sendButton.stopping ? qsTr("Stop") : qsTr("Send (Return)")
+                            text: sendButton.stopping ? qsTr("Stop") : conversation.chat.state === "busy" ? qsTr("Send when the turn ends (Return)") : qsTr("Send (Return)")
                         }
                     }
                 }

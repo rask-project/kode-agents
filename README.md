@@ -90,7 +90,9 @@ agent's own edits), those changed since listed as not restored.
 Stage A14 (under way): what waits for the user while the conversation is not
 in view in an active window — a turn's end, a permission, a write to review,
 a question, a sign-in — is told in Kode's status bar and by a system
-notification (SDK 1.15's `Workspace.notify()`), whose click shows the session.
+notification (SDK 1.15's `Workspace.notify()`), whose click shows the session. Prompts sent
+during a turn wait above the composer, editable, and go in order as turns
+end; a Stop keeps them.
 
 ## Building
 

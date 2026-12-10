@@ -757,6 +757,49 @@ private slots:
         QCOMPARE(m_host.notified.size(), 2);
     }
 
+    // A14: prompts sent during a turn wait, then go in order; a Stop keeps them.
+    void queuesPrompts()
+    {
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.open(0);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        const Transcript &transcript{*chat.transcript()};
+        const auto prompts{[&transcript] {
+            QStringList texts;
+            for (const auto &item : transcript.items()) {
+                if (item.kind == "user") {
+                    texts.append(item.text);
+                }
+            }
+            return texts;
+        }};
+
+        chat.send("permission");
+        QTRY_VERIFY(rowOf(transcript, "permission") >= 0);
+        chat.send("first");
+        chat.send("second");
+        chat.send("third");
+        QCOMPARE(chat.queued(), QStringList({"first", "second", "third"}));
+        chat.editQueued(1, "second, edited");
+        chat.editQueued(2, " ");
+        QCOMPARE(chat.queued(), QStringList({"first", "second, edited"}));
+        chat.answerPermission(static_cast<qint32>(rowOf(transcript, "permission")), "allow", "Allow");
+        QTRY_COMPARE(prompts(), QStringList({"permission", "first", "second, edited"}));
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QVERIFY(chat.queued().isEmpty());
+
+        chat.send("slow");
+        QTRY_COMPARE(chat.state(), QString("busy"));
+        chat.send("after");
+        chat.cancel();
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(chat.queued(), QStringList({"after"}));
+        chat.sendQueued(0);
+        QTRY_COMPARE(prompts().last(), QString("after"));
+        QVERIFY(chat.queued().isEmpty());
+    }
+
     void saysWhyAnAgentDidNotStart()
     {
         ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};

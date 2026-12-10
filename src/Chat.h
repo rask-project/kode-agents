@@ -6,6 +6,7 @@
 #include "Terminal.h"
 #include "Transcript.h"
 
+#include <Kode/Sdk/JsonRpc.h>
 #include <Kode/Sdk/Notification.h>
 #include <Kode/Sdk/Types.h>
 
@@ -25,11 +26,6 @@
 #include <map>
 #include <memory>
 #include <vector>
-
-namespace kode::sdk
-{
-class JsonRpc;
-} // namespace kode::sdk
 
 namespace kode::plugins::agents
 {
@@ -73,6 +69,8 @@ class Chat : public QObject
     // Its conversation in view in an active window (the page's): what waits for the user is told
     // only when not (A14), and the status bar's word of it goes once it is.
     Q_PROPERTY(bool watched READ watched WRITE setWatched NOTIFY watchedChanged)
+    // Prompts sent while a turn runs (A14), sent in order as turns end; a Stop keeps them.
+    Q_PROPERTY(QStringList queued READ queued NOTIFY queuedChanged)
     // What the next prompt sends along, by label.
     Q_PROPERTY(QStringList attachments READ attachments NOTIFY attachmentsChanged)
     // A12: the folder's files matching what follows an `@` in the composer, best first: each
@@ -126,6 +124,11 @@ public:
     [[nodiscard]] const AgentConnection *connection() const { return m_connection; }
     [[nodiscard]] QString sessionId() const { return m_sessionId; }
     [[nodiscard]] bool watched() const noexcept { return m_watched; }
+    [[nodiscard]] QStringList queued() const { return m_queued; }
+    // A queued prompt's new text; empty takes it out.
+    Q_INVOKABLE void editQueued(qint32 index, const QString &text);
+    // A queued prompt sent now (after a Stop), when no turn runs.
+    Q_INVOKABLE void sendQueued(qint32 index);
     void setWatched(bool watched);
     // What its notifications are tagged with (Chats::activate() finds it again).
     [[nodiscard]] QString notificationTag() const;
@@ -217,6 +220,7 @@ signals:
     void commandsChanged();
     void usageChanged();
     void watchedChanged();
+    void queuedChanged();
     void attachmentsChanged();
     void mentionsChanged();
 
@@ -233,6 +237,7 @@ private:
     bool applySessionUpdate(const QJsonObject &update);
     void countWriting(const QJsonObject &update);
     void turnEnded(const QJsonObject &result);
+    void promptAnswered(const std::expected<QJsonValue, sdk::JsonRpc::Error> &answer);
     // The agent waits for the user (a turn's end, a permission, a write to review, a question, a
     // sign-in) while the user is elsewhere: the status bars and the system told.
     void tell(const QString &title, const QString &body);
@@ -321,6 +326,7 @@ private:
     QString m_error;
     QString m_title;
     QString m_sessionId;
+    QStringList m_queued;
     // The session to load; empty: a new one.
     QString m_loadId;
     QString m_usage;
