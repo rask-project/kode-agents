@@ -103,6 +103,19 @@ private slots:
         QCOMPARE(edits.at(0).position, 4);
         QCOMPARE(applied(before, edits), after);
         QCOMPARE(changeSummary(runs), QString("+2 −1"));
+        // What a review left out, by the lines of what the agent wrote.
+        QCOMPARE(
+            rejectedLines({{.before = 0, .beforeCount = 1, .after = 2, .afterCount = 1}}),
+            QString("line 3 of your content")
+        );
+        QCOMPARE(
+            rejectedLines(
+                {{.before = 0, .beforeCount = 0, .after = 2, .afterCount = 2},
+                 {.before = 5, .beforeCount = 1, .after = 8, .afterCount = 1},
+                 {.before = 9, .beforeCount = 2, .after = 12, .afterCount = 0}}
+            ),
+            QString("lines 3–4 and 9 of your content and the removal after line 12")
+        );
         // A last line without its newline.
         QCOMPARE(
             applied("a\nb", editsFor("a\nb", "a\nc", {{.before = 1, .beforeCount = 1, .after = 1, .afterCount = 1}})),

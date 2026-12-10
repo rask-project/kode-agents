@@ -39,6 +39,9 @@ struct TextEdit {
 // The edits that make `before` into `after`, from the line runs that differ: one per run, by
 // position, apart.
 [[nodiscard]] QList<TextEdit> editsFor(const QString &before, const QString &after, const QList<LineRun> &runs);
+// The changes of a write left out in Kode's review, for the agent: "lines 3–4 and 9 of your
+// content", by the lines of what it wrote (a removal: "the removal after line 5").
+[[nodiscard]] QString rejectedLines(const QList<LineRun> &rejected);
 // "+12 −3": the lines an edit adds and removes.
 [[nodiscard]] QString changeSummary(const QList<LineRun> &runs);
 // `output` kept within `limit` bytes of UTF-8 by dropping its start at a character's

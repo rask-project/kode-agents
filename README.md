@@ -81,6 +81,12 @@ Stage A12: from the editor — Ask Agent (the editor's right-click menu,
 folder's files by name (SDK 1.13's `Files::find()`), and files dropped from
 the Finder or Kode's sidebar go as links.
 
+Stage A13: a write reviewed change by change in Kode's diff view (SDK 1.14's
+`Workspace.review()`: Accept or Reject above each change, then Done) — the
+changes accepted written, the agent told which were left out; Undo Turn under
+a turn's stats puts back every file the turn changed (its writes and the
+agent's own edits), those changed since listed as not restored.
+
 ## Building
 
 Against Kode's plugin SDK: the `KodeSdk-<version>-macos-arm64.tar.xz` of a

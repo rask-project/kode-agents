@@ -1352,7 +1352,7 @@ Item {
                                 onClicked: conversation.chat.reviewEdit(row.index)
 
                                 HelpTag {
-                                    text: qsTr("Show the change in Kode's diff view")
+                                    text: qsTr("Accept or reject each change in Kode's diff view")
                                 }
                             }
                             Item {
@@ -1370,7 +1370,7 @@ Item {
                         }
                         Label {
                             visible: row.status !== "pending"
-                            text: row.status === "accepted" ? qsTr("Accepted") : row.status === "rejected" ? qsTr("Rejected") : qsTr("Cancelled")
+                            text: row.status === "accepted" ? qsTr("Accepted") : row.status === "rejected" ? qsTr("Rejected") : row.status === "partial" ? qsTr("Partly accepted") : qsTr("Cancelled")
                             font.pixelSize: 11
                             color: SystemColors.secondaryLabel
                         }
@@ -1381,14 +1381,46 @@ Item {
             Component {
                 id: statsView
 
-                Label {
-                    text: row.text
-                    horizontalAlignment: Text.AlignRight
-                    font.pixelSize: 10
-                    font.features: {
-                        "tnum": 1
+                // The turn's time and tokens; Undo Turn while its edits can be undone (A13).
+                ColumnLayout {
+                    spacing: 2
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Item {
+                            Layout.fillWidth: true
+                        }
+                        Button {
+                            visible: row.status === "undoable" || row.status === "undoing"
+                            enabled: row.status === "undoable"
+                            text: qsTr("Undo Turn")
+                            font.pixelSize: 11
+                            onClicked: conversation.chat.undoTurn(row.index)
+
+                            HelpTag {
+                                text: qsTr("Put back the files this turn changed, those not changed since")
+                            }
+                        }
+                        Label {
+                            text: row.status === "undone" ? qsTr("Undone · %1").arg(row.text) : row.text
+                            font.pixelSize: 10
+                            font.features: {
+                                "tnum": 1
+                            }
+                            color: SystemColors.tertiaryLabel
+                        }
                     }
-                    color: SystemColors.tertiaryLabel
+                    Label {
+                        Layout.fillWidth: true
+                        visible: row.detail !== ""
+                        text: row.detail
+                        horizontalAlignment: Text.AlignRight
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 10
+                        color: SystemColors.secondaryLabel
+                    }
                 }
             }
 

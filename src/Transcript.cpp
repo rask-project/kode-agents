@@ -211,11 +211,24 @@ void Transcript::addNotice(const QString &text)
     append(std::move(notice));
 }
 
-void Transcript::addStats(const QString &text)
+void Transcript::addStats(const QString &text, const QString &turn, bool undoable)
 {
     Item stats{itemOf(u"stats"_s)};
     stats.text = text;
+    stats.id = turn;
+    stats.status = undoable ? u"undoable"_s : QString{};
     append(std::move(stats));
+}
+
+void Transcript::setTurnStatus(const QString &turn, const QString &status, const QString &detail)
+{
+    const qsizetype row{rowOf(u"stats"_s, turn)};
+    if (row < 0) {
+        return;
+    }
+    m_items[row].status = status;
+    m_items[row].detail = detail;
+    changed(row);
 }
 
 bool Transcript::asksQuestions(const QJsonObject &toolCall)
@@ -311,6 +324,21 @@ QVariant Transcript::answerEdit(qint32 row, bool accepted)
     m_items[row].status = accepted ? u"accepted"_s : u"rejected"_s;
     changed(row);
     return m_items.at(row).requestId;
+}
+
+bool Transcript::answerEditOf(const QVariant &requestId, const QString &status)
+{
+    const QJsonValue wanted{QJsonValue::fromVariant(requestId)};
+    const auto found{std::ranges::find_if(m_items, [&wanted](const Item &item) {
+        return item.kind == u"edit"_s && item.status == u"pending"_s &&
+               QJsonValue::fromVariant(item.requestId) == wanted;
+    })};
+    if (found == m_items.end()) {
+        return false;
+    }
+    found->status = status;
+    changed(found - m_items.begin());
+    return true;
 }
 
 QVariant Transcript::requestIdAt(qint32 row) const

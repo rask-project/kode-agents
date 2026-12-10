@@ -30,7 +30,9 @@ public:
         TextRole,
         TitleRole,
         // A tool call's: pending, in_progress, completed, failed, cancelled; a permission's:
-        // pending, answered, cancelled; an edit's: pending, accepted, rejected, cancelled; an
+        // pending, answered, cancelled; an edit's: pending, accepted, rejected, partial (some of its
+        // changes accepted in Kode's review), cancelled; a turn's stats: undoable (its edits can be
+        // undone), undoing, undone; an
         // elicitation's: pending, accepted, declined, cancelled, opened (its link, until the agent
         // says it is done), completed; a notice's: its severity (info, warning, error; empty:
         // Kode's own); a compaction's: in_progress, completed, failed, cancelled; a subagent's: its
@@ -40,7 +42,8 @@ public:
         ToolKindRole,
         // A tool call's content as text: its output, the files it edits, its terminal's output;
         // an edit's lines added and removed; an elicitation's link; a notice's description; a
-        // compaction's summary; a message's direction ("to", "from").
+        // compaction's summary; a message's direction ("to", "from"); an undone turn's files not
+        // restored.
         DetailRole,
         // A plan's entries ({content, priority, status}); a permission's options ({optionId, name,
         // kind}); an elicitation's fields (Elicitation.h).
@@ -108,7 +111,10 @@ public:
     // `images`: the thumbnails of the images sent along, shown under it (entries).
     void addUser(const QString &text, const QStringList &attached = {}, const QStringList &images = {});
     void addNotice(const QString &text);
-    void addStats(const QString &text);
+    // A turn's stats; `turn` its id, `undoable`: its edits can be undone (A13).
+    void addStats(const QString &text, const QString &turn = {}, bool undoable = false);
+    // The stats of `turn`: its edits being undone or undone (`detail`: what was not restored).
+    void setTurnStatus(const QString &turn, const QString &status, const QString &detail = {});
     // A session/request_permission: its JSON-RPC id, the tool call it is for, its options.
     void addPermission(const QVariant &requestId, const QJsonObject &toolCall, const QJsonArray &options);
     // The permission of `row` answered with the option named `name`; its request's id.
@@ -117,6 +123,9 @@ public:
     void addEdit(const QVariant &requestId, const QString &path, const QString &summary, bool review);
     // The edit of `row` accepted or rejected; its request's id.
     [[nodiscard]] QVariant answerEdit(qint32 row, bool accepted);
+    // The pending edit asked by `requestId` answered as `status` (accepted, rejected, partial):
+    // Kode's review (A13); false: none waits.
+    bool answerEditOf(const QVariant &requestId, const QString &status);
     [[nodiscard]] QVariant requestIdAt(qint32 row) const;
     // elicitation/create (A7): its request's id, message, title, form fields or link (and its
     // elicitationId).

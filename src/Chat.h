@@ -6,6 +6,8 @@
 #include "Terminal.h"
 #include "Transcript.h"
 
+#include <Kode/Sdk/Types.h>
+
 #include <QElapsedTimer>
 #include <QObject>
 
@@ -15,6 +17,9 @@
 #include <optional>
 
 #include <QPointer>
+
+#include <expected>
+#include <functional>
 
 #include <map>
 #include <memory>
@@ -161,7 +166,8 @@ public:
     Q_INVOKABLE void setOption(const QString &id, const QString &value);
     // The commands the prompt being typed may complete.
     [[nodiscard]] Q_INVOKABLE QVariantList commandsMatching(const QString &text) const;
-    // The edit of the transcript's `row`: shown in Kode's diff view, made, or refused.
+    // The edit of the transcript's `row`: reviewed change by change in Kode's diff view (its Done
+    // writes the changes accepted, A13), made, or refused.
     Q_INVOKABLE void reviewEdit(qint32 row) const;
     Q_INVOKABLE void acceptEdit(qint32 row);
     // The change of a tool call or a permission in the transcript's `row`, in Kode's diff
@@ -172,6 +178,9 @@ public:
     // Follow (A11): each new place of a running tool call previewed in the editor.
     void setFollow(bool follow) noexcept { m_follow = follow; }
     Q_INVOKABLE void rejectEdit(qint32 row);
+    // The turn of the stats in `row` undone (A13): each file it changed back to its text before
+    // the turn, while it is as the turn left it; the others listed as not restored.
+    Q_INVOKABLE void undoTurn(qint32 row);
 
     // A subagent's conversation (A10: a child session of this one's agent, its updates as the
     // main one's), null when unknown; and a session's name: a subagent's title, else the agent's.
@@ -229,11 +238,44 @@ private:
         QUrl url;
         QString before;
         QString after;
+        // The file was there (else the write makes it).
+        bool existed{true};
+    };
+    // A file a turn changed: its text before the turn's first change to it, and as the turn left
+    // it (read when it ends).
+    struct TurnFile {
+        QUrl url;
+        QString before;
+        std::optional<QString> after;
+        // The file was there before the turn (else undoing it trashes it).
+        bool existed{true};
+        // `after` read (none: the turn left no file).
+        bool settled{false};
+    };
+    // A turn being undone: its files still being restored, those that were not.
+    struct Undoing {
+        QStringList notRestored;
+        qsizetype waiting{0};
     };
 
     void readFile(const QVariant &id, const QJsonObject &params);
     void writeFile(const QVariant &id, const QJsonObject &params);
     void write(const PendingWrite &pending);
+    // `text` into `url`'s open document as one undo step (only the lines that change), else
+    // written to the file; `done(std::expected<void, QString>)` then.
+    template <typename Done> void replaceText(const QUrl &url, const QString &text, const Done &done);
+    // Kode's review of a pending write done: the changes accepted written, the agent told the rest.
+    void reviewCompleted(const QUrl &file, const QString &text, const QList<sdk::LineChange> &rejected);
+    // The running turn's first change to `url`: its text before.
+    void recordChange(const QUrl &url, const QString &before, bool existed);
+    // A tool call's edit made by the agent itself (a completed one with a diff), recorded so.
+    void recordToolEdit(const QJsonObject &update);
+    // The turn's files as it left them, read for undoing it.
+    void snapshotTurn(qint32 turn);
+    // Once all of a turn's files are read: those it left unchanged dropped, nothing left: not undoable.
+    void settleTurn(qint32 turn);
+    void restoreFile(qint32 turn, const TurnFile &file);
+    void fileRestored(qint32 turn, const QString &name, bool restored);
     void terminalRequest(const QVariant &id, const QString &method, const QJsonObject &params);
     void createTerminal(const QVariant &id, const QJsonObject &params);
     void respond(const QVariant &id, const QJsonValue &result) const;
@@ -257,6 +299,10 @@ private:
     // The document in view the user removed, until another is in view.
     QUrl m_viewRemoved;
     QList<PendingWrite> m_writes;
+    // The running turn's files, then each ended turn's by its number (its stats' id).
+    QList<TurnFile> m_turnFiles;
+    std::map<qint32, QList<TurnFile>> m_turns;
+    std::map<qint32, Undoing> m_undoing;
     QUrl m_folder;
     QString m_state;
     QString m_error;
@@ -267,6 +313,7 @@ private:
     QString m_usage;
     QString m_attachmentError;
     qint32 m_terminalSerial{0};
+    qint32 m_turnCount{0};
     qint32 m_preparing{0};
     bool m_opening{false};
     bool m_follow{false};

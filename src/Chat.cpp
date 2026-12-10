@@ -28,6 +28,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -194,6 +195,7 @@ Chat::Chat(AgentConnection &connection, QUrl folder, Past past, QObject *parent)
             m_viewRemoved.clear();
             emit attachmentsChanged();
         });
+        connect(workspace, &sdk::Workspace::reviewCompleted, this, &Chat::reviewCompleted);
     }
     // After the tab is made: its state changes are seen.
     QMetaObject::invokeMethod(this, &Chat::connectionChanged, Qt::QueuedConnection);
@@ -921,7 +923,14 @@ void Chat::turnEnded(const QJsonObject &result)
         told ? usage.value(u"outputTokens"_s).toInteger() + usage.value(u"thoughtTokens"_s).toInteger()
              : estimatedTokens(m_writing.characters())
     };
-    m_transcript.addStats(turnStats(m_turn.elapsed(), tokens, !told, m_writing.rate()));
+    const qint32 turn{++m_turnCount};
+    const bool undoable{!m_turnFiles.isEmpty()};
+    m_transcript
+        .addStats(turnStats(m_turn.elapsed(), tokens, !told, m_writing.rate()), QString::number(turn), undoable);
+    if (undoable) {
+        m_turns.emplace(turn, std::exchange(m_turnFiles, {}));
+        snapshotTurn(turn);
+    }
 }
 
 void Chat::sessionUpdate(const QString &sessionId, const QJsonObject &update)
@@ -952,6 +961,7 @@ void Chat::sessionUpdate(const QString &sessionId, const QJsonObject &update)
     }
     countWriting(update);
     m_transcript.apply(update);
+    recordToolEdit(update);
 }
 
 void Chat::openLocation(const QString &path, qint32 line) const
@@ -1070,6 +1080,7 @@ void Chat::writeFile(const QVariant &id, const QJsonObject &params)
     // A new file is written from nothing.
     sdk::Files::read(pending.url, this, [pending, review](std::expected<QByteArray, QString> bytes) mutable {
         pending.before = bytes ? QString::fromUtf8(*bytes) : QString{};
+        pending.existed = bytes.has_value();
         review(std::move(pending));
     });
 }
@@ -1082,7 +1093,7 @@ void Chat::reviewEdit(qint32 row) const
     if (found == m_writes.end() || workspace == nullptr) {
         return;
     }
-    workspace->compare(found->url, found->before, found->after, {tr("Now"), agentName()});
+    workspace->review(found->url, found->before, found->after, {tr("Now"), agentName()});
 }
 
 void Chat::reviewChange(qint32 row)
@@ -1135,48 +1146,249 @@ void Chat::rejectEdit(qint32 row)
     refuse(id, tr("The user rejected the change."));
 }
 
-void Chat::write(const PendingWrite &pending)
+template <typename Done> void Chat::replaceText(const QUrl &url, const QString &text, const Done &done)
 {
-    sdk::DocumentRef *const document{openDocument(pending.url)};
+    sdk::DocumentRef *const document{openDocument(url)};
     if (document == nullptr) {
-        sdk::Files::write(
-            pending.url,
-            pending.after.toUtf8(),
-            this,
-            [this, pending](std::expected<void, QString> done) {
-                if (!done) {
-                    refuse(pending.requestId, done.error());
-                    return;
-                }
-                respond(pending.requestId, QJsonObject{});
-            }
-        );
+        sdk::Files::write(url, text.toUtf8(), this, done);
         return;
     }
     // Into the open document, as one undo step: only the lines that change.
     const QString now{document->text()};
     const qint64 version{document->version()};
     const QPointer<sdk::DocumentRef> target{document};
-    sdk::Diff::lines(
-        now,
-        pending.after,
-        this,
-        [this, pending, now, version, target](const QList<sdk::LineChange> &changes) {
-            const QList<LineRun> runs{runsOf(changes)};
-            QList<sdk::Edit> edits;
-            std::ranges::transform(
-                editsFor(now, pending.after, runs),
-                std::back_inserter(edits),
-                [](const TextEdit &edit) {
-                    return sdk::Edit{.position = edit.position, .count = edit.count, .text = edit.text};
-                }
-            );
-            if (target == nullptr || !target->applyEdits(edits, version)) {
-                refuse(pending.requestId, tr("The document changed meanwhile."));
+    // Nothing unsaved before: saved after, as the file the agent's own tools read.
+    const bool save{!document->modified()};
+    sdk::Diff::lines(now, text, this, [now, text, version, target, save, done](const QList<sdk::LineChange> &changes) {
+        QList<sdk::Edit> edits;
+        std::ranges::transform(
+            editsFor(now, text, runsOf(changes)),
+            std::back_inserter(edits),
+            [](const TextEdit &edit) {
+                return sdk::Edit{.position = edit.position, .count = edit.count, .text = edit.text};
+            }
+        );
+        if (target == nullptr || !target->applyEdits(edits, version)) {
+            done(std::unexpected{tr("The document changed meanwhile.")});
+            return;
+        }
+        if (save && !target->save()) {
+            done(std::unexpected{tr("The document could not be saved.")});
+            return;
+        }
+        done({});
+    });
+}
+
+void Chat::write(const PendingWrite &pending)
+{
+    if (const sdk::DocumentRef *const document{openDocument(pending.url)}; document != nullptr) {
+        recordChange(pending.url, document->text(), true);
+    } else {
+        recordChange(pending.url, pending.before, pending.existed);
+    }
+    replaceText(pending.url, pending.after, [this, id = pending.requestId](std::expected<void, QString> done) {
+        if (!done) {
+            refuse(id, done.error());
+            return;
+        }
+        respond(id, QJsonObject{});
+    });
+}
+
+void Chat::reviewCompleted(const QUrl &file, const QString &text, const QList<sdk::LineChange> &rejected)
+{
+    const auto found{std::ranges::find(m_writes, file, &PendingWrite::url)};
+    if (found == m_writes.end()) {
+        return;
+    }
+    PendingWrite pending{std::move(*found)};
+    m_writes.erase(found);
+    if (rejected.isEmpty()) {
+        m_transcript.answerEditOf(pending.requestId, u"accepted"_s);
+        write(pending);
+        return;
+    }
+    if (text == pending.before) {
+        m_transcript.answerEditOf(pending.requestId, u"rejected"_s);
+        refuse(pending.requestId, tr("The user rejected the change."));
+        return;
+    }
+    m_transcript.answerEditOf(pending.requestId, u"partial"_s);
+    // Written, but the agent's content was not: it is told what was left out, to read the file again.
+    const QString told{
+        u"The user accepted only part of the change: %1 were left out, the rest was written. Read the file "
+        "again before changing it further."_s.arg(rejectedLines(runsOf(rejected)))
+    };
+    pending.after = text;
+    if (const sdk::DocumentRef *const document{openDocument(pending.url)}; document != nullptr) {
+        recordChange(pending.url, document->text(), true);
+    } else {
+        recordChange(pending.url, pending.before, pending.existed);
+    }
+    replaceText(pending.url, text, [this, id = pending.requestId, told](std::expected<void, QString> done) {
+        refuse(id, done ? told : done.error());
+    });
+}
+
+void Chat::recordChange(const QUrl &url, const QString &before, bool existed)
+{
+    if (m_state != u"busy"_s || std::ranges::contains(m_turnFiles, url, &TurnFile::url)) {
+        return;
+    }
+    m_turnFiles.append(TurnFile{.url = url, .before = before, .after = std::nullopt, .existed = existed});
+}
+
+void Chat::recordToolEdit(const QJsonObject &update)
+{
+    const QString kind{update.value(u"sessionUpdate"_s).toString()};
+    if (kind != u"tool_call"_s && kind != u"tool_call_update"_s) {
+        return;
+    }
+    const QString id{update.value(u"toolCallId"_s).toString()};
+    const auto &items{m_transcript.items()};
+    const auto tool{std::ranges::find_if(items, [&id](const Transcript::Item &item) {
+        return item.kind == u"tool"_s && item.id == id;
+    })};
+    if (tool == items.end() || tool->change.path.isEmpty() || tool->status == u"failed"_s ||
+        tool->status == u"cancelled"_s) {
+        return;
+    }
+    const Transcript::Change change{tool->change};
+    const QUrl url{fileUrl(m_folder, change.path)};
+    const bool made{tool->status == u"completed"_s};
+    // Seen before it is made: the file as it is. Seen made: the file with the edit taken back,
+    // unless the diff does not tell the old text (a whole file written).
+    const auto record{[this, url, change, made](const std::optional<QString> &now) {
+        if (!made) {
+            recordChange(url, now.value_or(QString{}), now.has_value());
+            return;
+        }
+        if (now && !change.before.isEmpty()) {
+            if (const std::optional<QString> before{applied(*now, change.after, change.before)}) {
+                recordChange(url, *before, true);
+            }
+        }
+    }};
+    if (const sdk::DocumentRef *const document{openDocument(url)}; document != nullptr) {
+        record(document->text());
+        return;
+    }
+    sdk::Files::read(url, this, [record](std::expected<QByteArray, QString> bytes) {
+        record(bytes ? std::optional<QString>{QString::fromUtf8(*bytes)} : std::nullopt);
+    });
+}
+
+void Chat::snapshotTurn(qint32 turn)
+{
+    const auto found{m_turns.find(turn)};
+    if (found == m_turns.end()) {
+        return;
+    }
+    for (TurnFile &file : found->second) {
+        if (const sdk::DocumentRef *const document{openDocument(file.url)}; document != nullptr) {
+            file.after = document->text();
+            file.settled = true;
+            continue;
+        }
+        sdk::Files::read(file.url, this, [this, turn, url = file.url](std::expected<QByteArray, QString> bytes) {
+            const auto ended{m_turns.find(turn)};
+            if (ended == m_turns.end()) {
                 return;
             }
-            respond(pending.requestId, QJsonObject{});
+            const auto left{std::ranges::find(ended->second, url, &TurnFile::url)};
+            if (left != ended->second.end()) {
+                left->after = bytes ? std::optional<QString>{QString::fromUtf8(*bytes)} : std::nullopt;
+                left->settled = true;
+            }
+            settleTurn(turn);
+        });
+    }
+    settleTurn(turn);
+}
+
+void Chat::settleTurn(qint32 turn)
+{
+    const auto found{m_turns.find(turn)};
+    if (found == m_turns.end() || !std::ranges::all_of(found->second, &TurnFile::settled)) {
+        return;
+    }
+    // Files the turn left as they were (an edit refused): nothing to undo.
+    found->second.removeIf([](const TurnFile &file) {
+        return file.existed ? file.after == file.before : !file.after.has_value();
+    });
+    if (found->second.isEmpty()) {
+        m_turns.erase(found);
+        m_transcript.setTurnStatus(QString::number(turn), QString{});
+    }
+}
+
+void Chat::undoTurn(qint32 row)
+{
+    const auto &items{m_transcript.items()};
+    if (row < 0 || row >= items.size() || items.at(row).kind != u"stats"_s || items.at(row).status != u"undoable"_s) {
+        return;
+    }
+    const QString id{items.at(row).id};
+    const auto found{m_turns.find(id.toInt())};
+    if (found == m_turns.end()) {
+        return;
+    }
+    const qint32 turn{found->first};
+    const QList<TurnFile> files{std::move(found->second)};
+    m_turns.erase(found);
+    m_transcript.setTurnStatus(id, u"undoing"_s);
+    m_undoing[turn] = Undoing{.notRestored = {}, .waiting = files.size()};
+    for (const TurnFile &file : files) {
+        restoreFile(turn, file);
+    }
+}
+
+void Chat::restoreFile(qint32 turn, const TurnFile &file)
+{
+    const auto restore{[this, turn, file](const std::optional<QString> &now) {
+        const QString name{file.url.fileName()};
+        // Changed since the turn left it (or gone): left alone.
+        if (!file.settled || now != file.after) {
+            fileRestored(turn, name, false);
+            return;
         }
+        const auto finish{[this, turn, name](std::expected<void, QString> done) {
+            fileRestored(turn, name, done.has_value());
+        }};
+        if (!file.existed) {
+            sdk::Files::trash(file.url, this, finish);
+            return;
+        }
+        replaceText(file.url, file.before, finish);
+    }};
+    if (const sdk::DocumentRef *const document{openDocument(file.url)}; document != nullptr) {
+        restore(document->text());
+        return;
+    }
+    sdk::Files::read(file.url, this, [restore](std::expected<QByteArray, QString> bytes) {
+        restore(bytes ? std::optional<QString>{QString::fromUtf8(*bytes)} : std::nullopt);
+    });
+}
+
+void Chat::fileRestored(qint32 turn, const QString &name, bool restored)
+{
+    const auto found{m_undoing.find(turn)};
+    if (found == m_undoing.end()) {
+        return;
+    }
+    if (!restored) {
+        found->second.notRestored.append(name);
+    }
+    if (--found->second.waiting > 0) {
+        return;
+    }
+    const QStringList notRestored{std::move(found->second.notRestored)};
+    m_undoing.erase(found);
+    m_transcript.setTurnStatus(
+        QString::number(turn),
+        u"undone"_s,
+        notRestored.isEmpty() ? QString{} : tr("Not restored, changed since: %1").arg(notRestored.join(u", "_s))
     );
 }
 

@@ -89,6 +89,36 @@ QString changeSummary(const QList<LineRun> &runs)
     return u"+%1 −%2"_s.arg(added).arg(removed);
 }
 
+QString rejectedLines(const QList<LineRun> &rejected)
+{
+    QStringList lines;
+    QStringList removals;
+    for (const LineRun &run : rejected) {
+        if (run.afterCount <= 0) {
+            removals.append(u"the removal after line %1"_s.arg(run.after));
+        } else if (run.afterCount == 1) {
+            lines.append(QString::number(run.after + 1));
+        } else {
+            lines.append(u"%1–%2"_s.arg(run.after + 1).arg(run.after + run.afterCount));
+        }
+    }
+    const auto joined{[](QStringList parts) {
+        const QString last{parts.takeLast()};
+        return parts.isEmpty() ? last : parts.join(u", "_s) + u" and "_s + last;
+    }};
+    QStringList told;
+    if (!lines.isEmpty()) {
+        told.append(
+            (lines.size() == 1 && !lines.first().contains(u'–') ? u"line "_s : u"lines "_s) + joined(lines) +
+            u" of your content"_s
+        );
+    }
+    if (!removals.isEmpty()) {
+        told.append(joined(removals));
+    }
+    return told.join(u" and "_s);
+}
+
 bool keepWithin(QByteArray &output, qint64 limit)
 {
     if (limit <= 0 || output.size() <= limit) {

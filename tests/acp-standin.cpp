@@ -451,7 +451,9 @@ bool newerUpdates(const QString &text)
     return false;
 }
 
-// "read PATH", "write PATH TEXT", "terminal": the client's files and terminals.
+// "read PATH", "write PATH TEXT", "terminal": the client's files and terminals; "edit PATH OLD NEW":
+// the agent's own edit, made on disk, then told as a completed tool call's diff; "rewrite PATH TEXT":
+// the whole file written by the agent, its diff without the old text told before it is made.
 bool client(const QString &text)
 {
     if (newerUpdates(text)) {
@@ -471,6 +473,60 @@ bool client(const QString &text)
             ask(201, "fs/write_text_file", {{"path", words.at(1)}, {"content", words.mid(2).join(' ') + "\n"}})
         };
         say("agent_message_chunk", "write: " + outcome(answer));
+        return true;
+    }
+    if (words.first() == "edit") {
+        QFile file{words.at(1)};
+        QString text;
+        if (file.open(QIODevice::ReadOnly)) {
+            text = QString::fromUtf8(file.readAll());
+            file.close();
+        }
+        text.replace(words.at(2), words.at(3));
+        if (file.open(QIODevice::WriteOnly)) {
+            file.write(text.toUtf8());
+            file.close();
+        }
+        update(
+            {{"sessionUpdate", "tool_call"},
+             {"toolCallId", "e1"},
+             {"title", "Edit"},
+             {"kind", "edit"},
+             {"status", "completed"},
+             {"content",
+              QJsonArray{QJsonObject{
+                  {"type", "diff"},
+                  {"path", words.at(1)},
+                  {"oldText", words.at(2)},
+                  {"newText", words.at(3)}
+              }}}}
+        );
+        say("agent_message_chunk", "edited");
+        return true;
+    }
+    if (words.first() == "rewrite") {
+        const QJsonArray diff{QJsonObject{
+            {"type", "diff"},
+            {"path", words.at(1)},
+            {"oldText", QJsonValue::Null},
+            {"newText", words.mid(2).join(' ') + "\n"}
+        }};
+        update(
+            {{"sessionUpdate", "tool_call"},
+             {"toolCallId", "w1"},
+             {"title", "Write"},
+             {"kind", "edit"},
+             {"status", "pending"},
+             {"content", diff}}
+        );
+        // The client reads the file before it changes: a request answered in turn.
+        ask(206, "fs/read_text_file", {{"path", words.at(1)}});
+        QFile file{words.at(1)};
+        if (file.open(QIODevice::WriteOnly)) {
+            file.write((words.mid(2).join(' ') + "\n").toUtf8());
+        }
+        update({{"sessionUpdate", "tool_call_update"}, {"toolCallId", "w1"}, {"status", "completed"}});
+        say("agent_message_chunk", "rewritten");
         return true;
     }
     if (words.first() == "terminal") {

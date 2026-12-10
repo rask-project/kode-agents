@@ -622,6 +622,94 @@ private slots:
         QCOMPARE(transcript.items().at(rowOf(transcript, "tool")).detail, QString("$ printf one\\ntwo\\n\none\ntwo\n"));
     }
 
+    // docs/AGENTS.md, A13.
+    void reviewsByChangeAndUndoesATurn()
+    {
+        const QString file{m_folder.filePath("turn.txt")};
+        const auto read{[&file] {
+            QFile reader{file};
+            return reader.open(QIODevice::ReadOnly) ? QString::fromUtf8(reader.readAll()) : QString{};
+        }};
+        const auto write{[&file](const QByteArray &bytes) {
+            QFile writer{file};
+            QVERIFY(writer.open(QIODevice::WriteOnly));
+            writer.write(bytes);
+        }};
+        write("before\n");
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.open(0);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        const Transcript &transcript{*chat.transcript()};
+
+        // Half accepted in Kode's review: what it gives back written, the agent told the rest.
+        QSettings{}.setValue("plugins/agents/settings/reviewEdits", true);
+        chat.send("write " + file + " reviewed");
+        QTRY_VERIFY(rowOf(transcript, "edit") >= 0);
+        QTRY_COMPARE(transcript.items().at(rowOf(transcript, "edit")).status, QString("pending"));
+        emit m_host.reviewCompleted(
+            QUrl::fromLocalFile(file),
+            "kept\n",
+            {LineChange{.before = 0, .beforeCount = 1, .after = 0, .afterCount = 1}}
+        );
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "edit")).status, QString("partial"));
+        QVERIFY(transcript.items().at(rowOf(transcript, "agent")).text.startsWith("write: error"));
+        QCOMPARE(read(), QString("kept\n"));
+
+        // The turn undone: the file as before it.
+        auto stats{static_cast<qint32>(rowOf(transcript, "stats"))};
+        QCOMPARE(transcript.items().at(stats).status, QString("undoable"));
+        chat.undoTurn(stats);
+        QTRY_COMPARE(transcript.items().at(stats).status, QString("undone"));
+        QCOMPARE(transcript.items().at(stats).detail, QString());
+        QCOMPARE(read(), QString("before\n"));
+
+        // A write and the agent's own edit in one turn, undone at once.
+        QSettings{}.setValue("plugins/agents/settings/reviewEdits", false);
+        const QString other{m_folder.filePath("other.txt")};
+        {
+            QFile writer{other};
+            QVERIFY(writer.open(QIODevice::WriteOnly));
+            writer.write("one two\n");
+        }
+        chat.send("edit " + other + " two three");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        stats = static_cast<qint32>(rowOf(transcript, "stats"));
+        QCOMPARE(transcript.items().at(stats).status, QString("undoable"));
+        chat.undoTurn(stats);
+        QTRY_COMPARE(transcript.items().at(stats).status, QString("undone"));
+        QFile reader{other};
+        QVERIFY(reader.open(QIODevice::ReadOnly));
+        QCOMPARE(reader.readAll(), QByteArray("one two\n"));
+        reader.close();
+
+        // A whole file written by the agent (no old text in its diff): put back, not trashed.
+        chat.send("rewrite " + other + " all new");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        stats = static_cast<qint32>(rowOf(transcript, "stats"));
+        QTRY_COMPARE(transcript.items().at(stats).status, QString("undoable"));
+        chat.undoTurn(stats);
+        QTRY_COMPARE(transcript.items().at(stats).status, QString("undone"));
+        QVERIFY(reader.open(QIODevice::ReadOnly));
+        QCOMPARE(reader.readAll(), QByteArray("one two\n"));
+        reader.close();
+
+        // Changed since the turn: left alone, listed.
+        chat.send("write " + file + " direct");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        write("mine\n");
+        stats = static_cast<qint32>(rowOf(transcript, "stats"));
+        chat.undoTurn(stats);
+        QTRY_COMPARE(transcript.items().at(stats).status, QString("undone"));
+        QVERIFY(transcript.items().at(stats).detail.contains("turn.txt"));
+        QCOMPARE(read(), QString("mine\n"));
+        // A turn without edits: nothing to undo.
+        chat.send("hi");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "stats")).status, QString());
+    }
+
     void saysWhyAnAgentDidNotStart()
     {
         ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
