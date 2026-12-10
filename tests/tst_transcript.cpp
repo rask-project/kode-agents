@@ -125,6 +125,42 @@ private slots:
         transcript.apply(update(R"({"sessionUpdate": "session_info_update", "title": "Refactor"})"));
         QCOMPARE(transcript.title(), QString("Refactor"));
     }
+
+    // A14's ⌘F: the rows holding the text, the last one shown, followed as items come.
+    void findsInTheConversation()
+    {
+        Transcript transcript;
+        transcript.addUser("Make it faster");
+        transcript.apply(update(
+            R"({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The loop is slow"}})"
+        ));
+        transcript.addNotice("Stopped.");
+        transcript.find("SLOW", false, false);
+        QCOMPARE(transcript.found(), QList<qint32>({1}));
+        QCOMPARE(transcript.foundRow(), 1);
+        transcript.addUser("Why slow?");
+        QCOMPARE(transcript.found(), QList<qint32>({1, 3}));
+        QCOMPARE(transcript.foundRow(), 1);
+        transcript.findNext();
+        QCOMPARE(transcript.foundRow(), 3);
+        transcript.findNext();
+        QCOMPARE(transcript.foundRow(), 1);
+        transcript.findPrevious();
+        QCOMPARE(transcript.foundRow(), 3);
+
+        transcript.find("SLOW", true, false);
+        QVERIFY(transcript.found().isEmpty());
+        QCOMPARE(transcript.foundRow(), -1);
+        transcript.find("fast|stop", false, true);
+        QCOMPARE(transcript.found(), QList<qint32>({0, 2}));
+        QCOMPARE(transcript.foundRow(), 2);
+        transcript.find("(", false, true);
+        QVERIFY(!transcript.findError().isEmpty());
+        QVERIFY(transcript.found().isEmpty());
+        transcript.find("", false, false);
+        QVERIFY(transcript.findError().isEmpty());
+        QVERIFY(transcript.found().isEmpty());
+    }
 };
 
 QTEST_MAIN(TstTranscript)

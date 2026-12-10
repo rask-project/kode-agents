@@ -92,7 +92,8 @@ in view in an active window — a turn's end, a permission, a write to review,
 a question, a sign-in — is told in Kode's status bar and by a system
 notification (SDK 1.15's `Workspace.notify()`), whose click shows the session. Prompts sent
 during a turn wait above the composer, editable, and go in order as turns
-end; a Stop keeps them.
+end; a Stop keeps them. The magnifying glass finds in the conversation: the messages holding the text,
+marked (Rask's `TextMarks`, the Markdown plugin's `marked`), Return and ⇧Return through them.
 
 ## Building
 

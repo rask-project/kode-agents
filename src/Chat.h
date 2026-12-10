@@ -58,7 +58,7 @@ class Chat : public QObject
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
     // The ways the agent offers to sign in: each {id, name, description, terminal, args, env}.
     Q_PROPERTY(QVariantList authMethods READ authMethods NOTIFY stateChanged)
-    Q_PROPERTY(Transcript *transcript READ transcript CONSTANT)
+    Q_PROPERTY(kode::plugins::agents::Transcript *transcript READ transcript CONSTANT)
     // The session's settings (model, mode, thought level…): each {id, name, description,
     // category, currentValue, currentName, options: [{value, name, description}]}.
     Q_PROPERTY(QVariantList options READ options NOTIFY optionsChanged)

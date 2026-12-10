@@ -51,7 +51,29 @@ Item {
     readonly property Component markdownView: Qt.createComponent("KodePlugins.Markdown", "MarkdownView", Component.PreferSynchronous, conversation)
 
     component PlainView: TextEdit {
+        id: plain
+
         property string markdown
+        // As MarkdownView's: a find's matches marked, markedY() where the first one is.
+        property string marked
+        property bool markedCaseSensitive
+        property bool markedRegularExpression
+        property bool markedCurrent
+
+        function markedY(): real {
+            return plainMarks.first >= 0 ? plain.positionToRectangle(plainMarks.first).y : -1;
+        }
+
+        readonly property TextMarks marks: TextMarks {
+            id: plainMarks
+
+            document: plain.textDocument
+            text: plain.marked
+            caseSensitive: plain.markedCaseSensitive
+            regularExpression: plain.markedRegularExpression
+            current: plain.markedCurrent
+            color: SystemColors.findHighlight
+        }
 
         readOnly: true
         selectByMouse: true
@@ -122,6 +144,39 @@ Item {
         prompt.clear();
     }
 
+    // Find (A14, the page's magnifying glass): in the conversation, its matches marked; the row
+    // shown opened and scrolled to. No shortcut: ⌘F stays the editor's.
+    property bool finding: false
+    readonly property string findText: conversation.finding ? findBar.text : ""
+
+    function showFind() {
+        conversation.finding = true;
+        findBar.focusFind();
+    }
+
+    function hideFind() {
+        conversation.finding = false;
+        conversation.takeFocus();
+    }
+
+    // A found row's mark (`markY` in it, -1: its top) a third of the way down.
+    function reveal(row: Item, markY: real) {
+        const top = row.y + Math.max(0, markY) - messages.height / 3;
+        messages.contentY = Math.max(messages.originY - messages.topMargin, Math.min(top, messages.originY + messages.contentHeight + messages.bottomMargin - messages.height));
+    }
+
+    Connections {
+        function onFoundChanged() {
+            const row = conversation.chat.transcript.foundRow;
+            if (row < 0)
+                return;
+            messages.following = false;
+            messages.positionViewAtIndex(row, ListView.Center);
+        }
+
+        target: conversation.chat.transcript
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.topMargin: 4
@@ -183,6 +238,28 @@ Item {
             }
         }
 
+        SearchBar {
+            id: findBar
+
+            Layout.fillWidth: true
+            visible: conversation.finding
+            matchCount: conversation.chat.transcript.found.length
+            currentMatch: conversation.chat.transcript.foundCurrent
+            error: conversation.chat.transcript.findError
+            onNext: conversation.chat.transcript.findNext()
+            onPrevious: conversation.chat.transcript.findPrevious()
+            onDone: conversation.hideFind()
+            // The search follows the bar: its text and options.
+            onTextChanged: findBar.search()
+            onCaseSensitiveChanged: findBar.search()
+            onRegularExpressionChanged: findBar.search()
+            onVisibleChanged: findBar.search()
+
+            function search() {
+                conversation.chat.transcript.find(conversation.findText, findBar.caseSensitive, findBar.regularExpression);
+            }
+        }
+
         ListView {
             id: messages
 
@@ -193,6 +270,10 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            // Room for the frame of the row a find shows.
+            leftMargin: 4
+            topMargin: 4
+            bottomMargin: 4
             spacing: 10
             model: conversation.chat.transcript
             boundsBehavior: Flickable.StopAtBounds
@@ -1017,10 +1098,44 @@ Item {
             readonly property bool nested: row.ListView.view.objectName === "nested"
 
             property bool open: false
+            // The row ⌘F shows: opened, its first mark scrolled to.
+            readonly property bool shownFound: !row.nested && conversation.chat.transcript.foundRow === row.index
 
-            width: ListView.view.width - 6
+            function showFound() {
+                if (!row.shownFound)
+                    return;
+                row.open = true;
+                Qt.callLater(() => conversation.reveal(row, row.markedY()));
+            }
+
+            // Its text with marks: a PlainView or the Markdown plugin's view (another module, so
+            // untyped), both with markedY().
+            property var markedText: null
+
+            // Where its text's first mark is, in the row; -1: none.
+            function markedY(): real {
+                const marked = row.markedText;
+                const y = marked ? marked.markedY() : -1;
+                return y >= 0 ? marked.mapToItem(row, 0, y).y : -1;
+            }
+
+            onShownFoundChanged: row.showFound()
+            Component.onCompleted: row.showFound()
+
+            width: ListView.view.width - ListView.view.leftMargin - 6
             implicitHeight: view.implicitHeight
             height: implicitHeight
+
+            // The row a find shows, behind its text.
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -4
+                visible: row.shownFound
+                radius: 8
+                color: Qt.alpha(SystemColors.findHighlight, 0.12)
+                border.width: 1
+                border.color: Qt.alpha(SystemColors.findHighlight, 0.6)
+            }
 
             Loader {
                 id: view
@@ -1048,6 +1163,11 @@ Item {
                         PlainView {
                             width: parent.width
                             markdown: row.text
+                            Component.onCompleted: row.markedText = this
+                            marked: conversation.findText
+                            markedCaseSensitive: findBar.caseSensitive
+                            markedRegularExpression: findBar.regularExpression
+                            markedCurrent: row.shownFound
                         }
                         // The images it sent along.
                         Flow {
@@ -1100,6 +1220,31 @@ Item {
                         target: markdown.item
                         property: "width"
                         value: markdown.width
+                    }
+                    Binding {
+                        target: markdown.item
+                        property: "marked"
+                        value: conversation.findText
+                    }
+                    Binding {
+                        target: row
+                        property: "markedText"
+                        value: markdown.item
+                    }
+                    Binding {
+                        target: markdown.item
+                        property: "markedCaseSensitive"
+                        value: findBar.caseSensitive
+                    }
+                    Binding {
+                        target: markdown.item
+                        property: "markedRegularExpression"
+                        value: findBar.regularExpression
+                    }
+                    Binding {
+                        target: markdown.item
+                        property: "markedCurrent"
+                        value: row.shownFound
                     }
                 }
             }
@@ -1262,6 +1407,11 @@ Item {
                         Layout.fillWidth: true
                         visible: row.text !== ""
                         markdown: row.text
+                        Component.onCompleted: row.markedText = this
+                        marked: conversation.findText
+                        markedCaseSensitive: findBar.caseSensitive
+                        markedRegularExpression: findBar.regularExpression
+                        markedCurrent: row.shownFound
                     }
                     Repeater {
                         model: row.entries
@@ -1575,6 +1725,11 @@ Item {
                         Layout.fillWidth: true
                         visible: row.open && row.detail !== ""
                         markdown: row.detail
+                        Component.onCompleted: row.markedText = this
+                        marked: conversation.findText
+                        markedCaseSensitive: findBar.caseSensitive
+                        markedRegularExpression: findBar.regularExpression
+                        markedCurrent: row.shownFound
                         font.pixelSize: 11
                     }
                 }
@@ -1672,6 +1827,11 @@ Item {
                         PlainView {
                             width: parent.width
                             markdown: row.text
+                            Component.onCompleted: row.markedText = this
+                            marked: conversation.findText
+                            markedCaseSensitive: findBar.caseSensitive
+                            markedRegularExpression: findBar.regularExpression
+                            markedCurrent: row.shownFound
                         }
                     }
                 }

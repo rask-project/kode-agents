@@ -239,6 +239,23 @@ Item {
                     }
                 }
             }
+            // Find in the session shown (A14).
+            BarButton {
+                readonly property Conversation shown: conversations.count > page.tabs.current ? conversations.itemAt(page.tabs.current) as Conversation : null
+
+                visible: page.tabs.current >= 0
+                icon.name: "magnifyingglass"
+                toolTip: qsTr("Find in the Conversation")
+                checked: shown?.finding ?? false
+                onClicked: {
+                    if (!shown)
+                        return;
+                    if (shown.finding)
+                        shown.hideFind();
+                    else
+                        shown.showFind();
+                }
+            }
             // The agents' reads and edits shown in the editor as they happen.
             BarButton {
                 icon.name: "eye"
@@ -578,6 +595,8 @@ Item {
             currentIndex: page.tabs.current
 
             Repeater {
+                id: conversations
+
                 model: page.tabs
 
                 delegate: Conversation {

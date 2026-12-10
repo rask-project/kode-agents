@@ -40,6 +40,8 @@ add_library(agents_core STATIC
 target_include_directories(agents_core PUBLIC src)
 target_link_libraries(agents_core PUBLIC Qt6::Core)
 set_target_properties(agents_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# Its types' members for the module's QML (Chat.transcript's find, A14).
+qt_extract_metatypes(agents_core)
 
 # Laid out in build/plugin as Kode loads it (kode --plugin-folder build/plugin);
 # package-plugin makes its zip.

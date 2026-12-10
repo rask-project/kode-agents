@@ -7,6 +7,8 @@
 #include <QJsonArray>
 
 #include <algorithm>
+#include <iterator>
+#include <ranges>
 
 using namespace Qt::StringLiterals;
 
@@ -102,7 +104,82 @@ QString contentText(const QJsonObject &block)
     return {};
 }
 
-Transcript::Transcript(QObject *parent) : QAbstractListModel{parent} {}
+Transcript::Transcript(QObject *parent) : QAbstractListModel{parent}
+{
+    connect(this, &Transcript::rowsInserted, this, &Transcript::refind);
+    connect(this, &Transcript::rowsRemoved, this, &Transcript::refind);
+    connect(this, &Transcript::modelReset, this, &Transcript::refind);
+    connect(this, &Transcript::dataChanged, this, &Transcript::refind);
+}
+
+qint32 Transcript::foundRow() const
+{
+    return m_foundCurrent >= 0 && m_foundCurrent < m_found.size() ? m_found.at(m_foundCurrent) : -1;
+}
+
+void Transcript::find(const QString &text, bool caseSensitive, bool regularExpression)
+{
+    m_find = QRegularExpression{
+        regularExpression ? text : QRegularExpression::escape(text),
+        caseSensitive ? QRegularExpression::NoPatternOption : QRegularExpression::CaseInsensitiveOption
+    };
+    m_findError = m_find.isValid() ? QString{} : m_find.errorString();
+    m_foundCurrent = -1;
+    refind();
+    if (!m_found.isEmpty()) {
+        m_foundCurrent = static_cast<qint32>(m_found.size() - 1);
+    }
+    emit foundChanged();
+}
+
+void Transcript::findNext()
+{
+    if (!m_found.isEmpty()) {
+        m_foundCurrent = (m_foundCurrent + 1) % static_cast<qint32>(m_found.size());
+        emit foundChanged();
+    }
+}
+
+void Transcript::findPrevious()
+{
+    if (!m_found.isEmpty()) {
+        const auto count{static_cast<qint32>(m_found.size())};
+        m_foundCurrent = (m_foundCurrent - 1 + count) % count;
+        emit foundChanged();
+    }
+}
+
+bool Transcript::holds(const Item &item) const
+{
+    const auto matches{[this](const QString &text) { return text.contains(m_find); }};
+    return matches(item.text) || matches(item.title) || matches(item.detail) ||
+           std::ranges::any_of(item.entries, [&matches](const QVariant &entry) {
+               return matches(entry.toMap().value(u"content"_s).toString());
+           });
+}
+
+void Transcript::refind()
+{
+    if (m_found.isEmpty() && (m_find.pattern().isEmpty() || !m_find.isValid())) {
+        return;
+    }
+    const qint32 row{foundRow()};
+    QList<qint32> found;
+    if (!m_find.pattern().isEmpty() && m_find.isValid()) {
+        std::ranges::copy_if(
+            std::views::iota(qint32{0}, static_cast<qint32>(m_items.size())),
+            std::back_inserter(found),
+            [this](qint32 index) { return holds(m_items.at(index)); }
+        );
+    }
+    if (found == m_found) {
+        return;
+    }
+    m_found = std::move(found);
+    // The row shown stays shown while it holds the text.
+    m_foundCurrent = static_cast<qint32>(m_found.indexOf(row));
+    emit foundChanged();
+}
 
 int Transcript::rowCount(const QModelIndex &parent) const
 {

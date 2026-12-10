@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QStringList>
 #include <QVariant>
 
@@ -20,6 +21,12 @@ class Transcript : public QAbstractListModel
     Q_OBJECT
     // The session's title, from the agent (session_info_update); empty: none.
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
+    // ⌘F (A14): the rows holding what find() looks for, the one shown (an index into them, -1:
+    // none) and its row; findError: why an expression cannot be searched for.
+    Q_PROPERTY(QList<qint32> found READ found NOTIFY foundChanged)
+    Q_PROPERTY(qint32 foundCurrent READ foundCurrent NOTIFY foundChanged)
+    Q_PROPERTY(qint32 foundRow READ foundRow NOTIFY foundChanged)
+    Q_PROPERTY(QString findError READ findError NOTIFY foundChanged)
 public:
     enum Role : quint16 {
         // "user", "agent", "thought", "tool", "plan", "permission", "edit" (a file the agent
@@ -101,6 +108,15 @@ public:
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
     [[nodiscard]] QString title() const { return m_title; }
+    [[nodiscard]] QList<qint32> found() const { return m_found; }
+    [[nodiscard]] qint32 foundCurrent() const noexcept { return m_foundCurrent; }
+    [[nodiscard]] qint32 foundRow() const;
+    [[nodiscard]] QString findError() const { return m_findError; }
+    // Looks for `text` in the items (their text, title, output, plan entries), the last one
+    // shown; followed as items come and change. Empty: no search.
+    Q_INVOKABLE void find(const QString &text, bool caseSensitive, bool regularExpression);
+    Q_INVOKABLE void findNext();
+    Q_INVOKABLE void findPrevious();
     [[nodiscard]] const QList<Item> &items() const noexcept { return m_items; }
 
     // The change of a tool call or a permission (its tool call's), if it has one.
@@ -163,6 +179,7 @@ public:
 
 signals:
     void titleChanged();
+    void foundChanged();
     // A running tool call reached a new place (A11: Follow), line 0-based or -1.
     void placeReached(const QString &path, qint32 line);
 
@@ -181,10 +198,16 @@ private:
     [[nodiscard]] qsizetype rowOf(const QString &kind, const QString &id) const;
     void append(Item item);
     void changed(qsizetype row);
+    [[nodiscard]] bool holds(const Item &item) const;
+    void refind();
 
     QList<Item> m_items;
     QString m_title;
     QString m_sessionId;
+    QList<qint32> m_found;
+    QRegularExpression m_find;
+    QString m_findError;
+    qint32 m_foundCurrent{-1};
 };
 
 // A content block as text: its text, a link's name, an embedded resource's URI.
