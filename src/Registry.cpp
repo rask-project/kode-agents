@@ -1,8 +1,12 @@
 #include "Registry.h"
 
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStandardPaths>
+
+#include <algorithm>
 
 #include <optional>
 
@@ -33,6 +37,38 @@ void applyPackage(const QJsonObject &distribution, const QString &program, Agent
     }
 }
 
+QStringList strings(const QJsonValue &value)
+{
+    QStringList list;
+    const QJsonArray array(value.toArray());
+    std::ranges::transform(array, std::back_inserter(list), [](const QJsonValue &item) { return item.toString(); });
+    return list;
+}
+
+QList<Binary> readBinaries(const QJsonObject &binary)
+{
+    QList<Binary> binaries;
+    for (auto entry{binary.begin()}; entry != binary.end(); ++entry) {
+        const QJsonObject object{entry.value().toObject()};
+        Binary read{
+            .platform = entry.key(),
+            .archive = object.value(u"archive"_s).toString(),
+            .cmd = object.value(u"cmd"_s).toString(),
+            .arguments = strings(object.value(u"args"_s)),
+            .environment = {},
+            .sha256 = object.value(u"sha256"_s).toString(),
+        };
+        const QJsonObject environment{object.value(u"env"_s).toObject()};
+        for (auto variable{environment.begin()}; variable != environment.end(); ++variable) {
+            read.environment.append(variable.key() + u'=' + variable.value().toString());
+        }
+        if (!read.archive.isEmpty() && !read.cmd.isEmpty()) {
+            binaries.append(std::move(read));
+        }
+    }
+    return binaries;
+}
+
 std::optional<Agent> readAgent(const QJsonObject &object)
 {
     Agent agent;
@@ -50,6 +86,7 @@ std::optional<Agent> readAgent(const QJsonObject &object)
     if (agent.program.isEmpty()) {
         applyPackage(distribution, u"uvx"_s, agent);
     }
+    agent.binaries = readBinaries(distribution.value(u"binary"_s).toObject());
     return agent;
 }
 
@@ -69,6 +106,56 @@ bool parseRegistry(QByteArrayView json, QList<Agent> &agents)
         }
     }
     return true;
+}
+
+QString platformOf(const QString &uname)
+{
+    const QStringList words{uname.simplified().split(u' ')};
+    if (words.size() < 2) {
+        return {};
+    }
+    const QString system{words.first().toLower()};
+    const QString machine{words.at(1).toLower()};
+    const QString arch{
+        machine == u"arm64"_s || machine == u"aarch64"_s  ? u"aarch64"_s
+        : machine == u"x86_64"_s || machine == u"amd64"_s ? u"x86_64"_s
+                                                          : QString{}
+    };
+    if (arch.isEmpty() || (system != u"darwin"_s && system != u"linux"_s)) {
+        return {};
+    }
+    return system + u'-' + arch;
+}
+
+std::optional<Binary> binaryFor(const Agent &agent, const QString &platform, bool musl)
+{
+    QStringList wanted{platform};
+    if (musl) {
+        wanted.prepend(platform + u"-musl"_s);
+    }
+    for (const QString &name : wanted) {
+        if (const auto found{std::ranges::find(agent.binaries, name, &Binary::platform)};
+            found != agent.binaries.end()) {
+            return *found;
+        }
+    }
+    return std::nullopt;
+}
+
+QString registryCacheFile()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + u"/plugins/agents/registry.json"_s;
+}
+
+std::optional<Agent> cachedAgent(const QString &id)
+{
+    QFile file{registryCacheFile()};
+    QList<Agent> agents;
+    if (!file.open(QIODevice::ReadOnly) || !parseRegistry(file.readAll(), agents)) {
+        return std::nullopt;
+    }
+    const auto found{std::ranges::find(agents, id, &Agent::id)};
+    return found == agents.end() ? std::nullopt : std::optional<Agent>{*found};
 }
 
 } // namespace kode::plugins::agents

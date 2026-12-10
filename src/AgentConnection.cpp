@@ -51,13 +51,87 @@ AgentConnection::AgentConnection(AgentConfig agent, const QUrl &folder, QObject 
     , m_folder{folder}
 {
     m_process->setFolder(folder);
-    if (folder.scheme() == u"ssh"_s) {
-        // On a host: the program by name on its PATH, this Mac's folders meaning nothing there.
-        const HostCommand command{withEnvironment(
-            QFileInfo{m_agent.executable}.fileName(),
-            splitArguments(m_agent.arguments),
-            environmentChanges(m_agent.environment)
-        )};
+    m_rpc->setFraming(sdk::JsonRpc::Lines);
+    m_rpc->setProcess(m_process.get());
+    connect(m_rpc.get(), &sdk::JsonRpc::notified, this, &AgentConnection::notified);
+    connect(m_rpc.get(), &sdk::JsonRpc::requested, this, &AgentConnection::requested);
+    connect(m_process.get(), &sdk::Process::finished, this, &AgentConnection::processFinished);
+    connect(m_process.get(), &sdk::Process::started, this, [this] { m_started = true; });
+    if (!m_agent.download) {
+        start();
+        return;
+    }
+    // A binary distribution (A15): the registry's build for where it runs, downloaded first.
+    std::optional<Agent> entry{cachedAgent(m_agent.templateId)};
+    if (!entry) {
+        QMetaObject::invokeMethod(
+            this,
+            [this] { fail(tr("%1 is not in the agent registry: refresh it in Settings.").arg(m_agent.name)); },
+            Qt::QueuedConnection
+        );
+        return;
+    }
+    install(std::move(*entry), false);
+}
+
+void AgentConnection::install(Agent entry, bool buildArguments)
+{
+    entry.name = m_agent.name;
+    m_agent.download = true;
+    m_install = std::make_unique<BinaryInstall>(
+        std::move(entry),
+        m_folder,
+        [this, buildArguments](std::expected<BinaryInstall::Installed, QString> installed) {
+            // Called from its own event: gone once it returns.
+            m_install.release()->deleteLater();
+            if (!installed) {
+                fail(installed.error());
+                return;
+            }
+            m_agent.executable = installed->program;
+            if (buildArguments) {
+                m_agent.arguments = joinArguments(installed->arguments);
+                m_agent.environment = installed->environment;
+            }
+            start();
+        },
+        this
+    );
+}
+
+bool AgentConnection::installInstead()
+{
+    // npx or uvx missing where it runs (it did not start; on a host, `env` found no such program:
+    // 127): the registry's binary build of the same agent, if it has one.
+    constexpr qint32 notFound{127};
+    const QString runner{QFileInfo{m_agent.executable}.fileName()};
+    const bool missing{!m_started || m_process->exitCode() == notFound};
+    if (!missing || m_state != State::Starting || m_agent.download || (runner != u"npx"_s && runner != u"uvx"_s)) {
+        return false;
+    }
+    std::optional<Agent> entry{cachedAgent(m_agent.templateId)};
+    if (!entry || entry->binaries.isEmpty()) {
+        return false;
+    }
+    ++m_run;
+    install(std::move(*entry), true);
+    return true;
+}
+
+QString AgentConnection::program() const
+{
+    // On a host: the program by name on its PATH, this Mac's folders meaning nothing there; a
+    // downloaded one by its path there.
+    return m_folder.scheme() == u"ssh"_s && !m_agent.download ? QFileInfo{m_agent.executable}.fileName()
+                                                              : m_agent.executable;
+}
+
+void AgentConnection::start()
+{
+    if (m_folder.scheme() == u"ssh"_s) {
+        const HostCommand command{
+            withEnvironment(program(), splitArguments(m_agent.arguments), environmentChanges(m_agent.environment))
+        };
         m_process->setProgram(command.program);
         m_process->setArguments(command.arguments);
     } else {
@@ -65,13 +139,9 @@ AgentConnection::AgentConnection(AgentConfig agent, const QUrl &folder, QObject 
         m_process->setArguments(splitArguments(m_agent.arguments));
         m_process->setEnvironment(environmentChanges(m_agent.environment));
     }
-    m_rpc->setFraming(sdk::JsonRpc::Lines);
-    m_rpc->setProcess(m_process.get());
-    connect(m_rpc.get(), &sdk::JsonRpc::notified, this, &AgentConnection::notified);
-    connect(m_rpc.get(), &sdk::JsonRpc::requested, this, &AgentConnection::requested);
-    connect(m_process.get(), &sdk::Process::finished, this, &AgentConnection::processFinished);
     m_process->start();
 
+    const quint32 run{m_run};
     const QJsonObject params{
         {u"protocolVersion"_s, kProtocolVersion},
         {u"clientCapabilities"_s,
@@ -87,9 +157,14 @@ AgentConnection::AgentConnection(AgentConfig agent, const QUrl &folder, QObject 
          }},
         {u"clientInfo"_s, QJsonObject{{u"name"_s, u"kode"_s}, {u"title"_s, u"Kode"_s}, {u"version"_s, u"1"_s}}},
     };
-    m_rpc->request(u"initialize"_s, params, this, [this](std::expected<QJsonValue, sdk::JsonRpc::Error> answer) {
+    m_rpc->request(u"initialize"_s, params, this, [this, run](std::expected<QJsonValue, sdk::JsonRpc::Error> answer) {
+        if (run != m_run || m_install != nullptr) {
+            return;
+        }
         if (!answer) {
-            fail(answer.error().message);
+            if (!installInstead()) {
+                fail(answer.error().message);
+            }
             return;
         }
         initialized(answer->toObject());
@@ -155,7 +230,7 @@ std::expected<void, QString> AgentConnection::signInInTerminal(const QString &me
         .folder = folderPath(m_folder),
         .destination = {},
         .port = {},
-        .program = remote ? QFileInfo{m_agent.executable}.fileName() : m_agent.executable,
+        .program = program(),
         .arguments = splitArguments(m_agent.arguments) + method.value(u"args"_s).toStringList(),
         .environment = environment,
         .title = tr("Sign in to %1 (%2). When it is done, go back to Kode and press Continue.")
@@ -401,6 +476,9 @@ void AgentConnection::notified(const QString &method, const QVariant &params)
 
 void AgentConnection::processFinished()
 {
+    if (m_install != nullptr || installInstead()) {
+        return;
+    }
     QString why{m_process->error()};
     const QString errors{m_process->errorText().trimmed()};
     if (!errors.isEmpty()) {

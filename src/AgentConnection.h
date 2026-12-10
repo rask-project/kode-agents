@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AgentConfig.h"
+#include "BinaryInstall.h"
 #include "SignIn.h"
 
 #include <QHash>
@@ -96,6 +97,11 @@ public:
     );
     // auth/status asked again, where the agent tells it.
     void refreshAuthStatus();
+    // An agent that does not tell its sign-in reads it as it starts: a sign-in then needs a new
+    // process, this one kept only by the tabs on it.
+    [[nodiscard]] bool tellsAuthStatus() const noexcept { return m_tellsAuthStatus; }
+    void retire() noexcept { m_retired = true; }
+    [[nodiscard]] bool retired() const noexcept { return m_retired; }
     // Signed out (`logout`), then its status asked again; to `done` with why not, if not.
     void logout(const QObject *context, std::function<void(QString)> done);
     // The agent's sessions in `cwd` (session/list, page after page up to a bound), or why
@@ -113,6 +119,11 @@ private:
     void initialized(const QJsonObject &result);
     void requested(const QVariant &id, const QString &method, const QVariant &params);
     void notified(const QString &method, const QVariant &params);
+    void start();
+    void install(Agent entry, bool buildArguments);
+    // A runner (npx, uvx) that did not start replaced by the binary build: whether it was.
+    bool installInstead();
+    [[nodiscard]] QString program() const;
     void processFinished();
     void fail(const QString &error);
     void settle();
@@ -121,6 +132,7 @@ private:
 
     std::unique_ptr<sdk::Process> m_process;
     std::unique_ptr<sdk::JsonRpc> m_rpc;
+    std::unique_ptr<BinaryInstall> m_install;
     QHash<QString, QPointer<Chat>> m_chats;
     QList<QPointer<Chat>> m_opening;
     QList<std::pair<QPointer<const QObject>, std::function<void()>>> m_settled;
@@ -129,7 +141,11 @@ private:
     AuthStatus m_auth;
     QUrl m_folder;
     QString m_error;
+    // Which start an answer belongs to: an install restarts it.
+    quint32 m_run{0};
     State m_state{State::Starting};
+    bool m_started{false};
+    bool m_retired{false};
     bool m_canLoad{false};
     bool m_canList{false};
     bool m_canDelete{false};

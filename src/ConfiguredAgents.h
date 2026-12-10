@@ -32,6 +32,8 @@ class ConfiguredAgents : public QAbstractListModel
     Q_PROPERTY(QString templateId READ templateId NOTIFY draftChanged)
     Q_PROPERTY(QString iconUrl READ iconUrl NOTIFY draftChanged)
     Q_PROPERTY(QString executable READ executable WRITE setExecutable NOTIFY draftChanged)
+    // A binary distribution Kode downloads (A15): no executable to choose.
+    Q_PROPERTY(bool download READ download NOTIFY draftChanged)
     Q_PROPERTY(QString arguments READ arguments WRITE setArguments NOTIFY draftChanged)
     Q_PROPERTY(QStringList environment READ environment NOTIFY draftChanged)
     // Added to the agent's own instructions in each session, where it takes them.
@@ -47,6 +49,7 @@ public:
         NameRole = Qt::UserRole + 1,
         IconUrlRole,
         ExecutableRole,
+        DownloadRole,
     };
 
     explicit ConfiguredAgents(QObject *parent = nullptr);
@@ -64,6 +67,7 @@ public:
     [[nodiscard]] qint32 editedRow() const noexcept { return m_editedRow; }
     [[nodiscard]] QString name() const { return m_draft.name; }
     [[nodiscard]] QString templateId() const { return m_draft.templateId; }
+    [[nodiscard]] bool download() const noexcept { return m_draft.download; }
     [[nodiscard]] QString iconUrl() const { return m_draft.iconUrl; }
     [[nodiscard]] QString executable() const { return m_draft.executable; }
     [[nodiscard]] QString arguments() const { return m_draft.arguments; }

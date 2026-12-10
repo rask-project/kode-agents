@@ -39,6 +39,7 @@ QVariantMap toVariant(const AgentConfig &config)
         {u"arguments"_s, config.arguments},
         {u"environment"_s, config.environment},
         {u"instructions"_s, config.instructions},
+        {u"download"_s, config.download},
     };
 }
 
@@ -52,6 +53,7 @@ AgentConfig agentConfigFrom(const QVariantMap &map)
         .arguments = map.value(u"arguments"_s).toString(),
         .environment = map.value(u"environment"_s).toStringList(),
         .instructions = map.value(u"instructions"_s).toString(),
+        .download = map.value(u"download"_s).toBool(),
     };
 }
 
@@ -77,7 +79,7 @@ QList<AgentConfig> agentsFromJson(const QString &json)
 
 AgentConfig fromTemplate(const Agent &agent)
 {
-    return AgentConfig{
+    AgentConfig config{
         .name = agent.name,
         .templateId = agent.id,
         .iconUrl = agent.iconUrl,
@@ -85,7 +87,14 @@ AgentConfig fromTemplate(const Agent &agent)
         .arguments = joinArguments(agent.arguments),
         .environment = {},
         .instructions = {},
+        .download = downloads(agent),
     };
+    if (config.download) {
+        const Binary binary{binaryFor(agent, u"darwin-aarch64"_s, false).value_or(agent.binaries.first())};
+        config.arguments = joinArguments(binary.arguments);
+        config.environment = binary.environment;
+    }
+    return config;
 }
 
 QString joinArguments(const QStringList &arguments)

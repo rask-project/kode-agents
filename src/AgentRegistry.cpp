@@ -1,8 +1,11 @@
 #include "AgentRegistry.h"
 
+#include "AgentConfig.h"
+
 #include <Kode/Sdk/Http.h>
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -103,10 +106,16 @@ QString AgentRegistry::consent() const
 
 void AgentRegistry::load()
 {
-    if (m_loaded || m_fetching || consent() != u"allow"_s) {
+    if (m_fetching || consent() != u"allow"_s) {
         return;
     }
-    if (!readCache()) {
+    if (!m_loaded && !readCache()) {
+        fetch();
+        return;
+    }
+    // Refreshed by itself once a day (A15: the binaries' versions); a failed refresh keeps the cache.
+    constexpr qint64 day{qint64{24} * 60 * 60};
+    if (QFileInfo{cacheFile()}.lastModified().secsTo(QDateTime::currentDateTime()) > day) {
         fetch();
     }
 }
@@ -191,7 +200,7 @@ bool AgentRegistry::applyAgents(const QList<Agent> &agents)
                 .title = agent.name + u" ("_s + agent.version + u")"_s,
                 .description = agent.description,
                 .iconUrl = agent.iconUrl,
-                .startable = !agent.program.isEmpty()}
+                .startable = !agent.program.isEmpty() || downloads(agent)}
         );
     }
     beginResetModel();
@@ -209,13 +218,16 @@ QVariantMap AgentRegistry::templateOf(const QString &id) const
     if (id.isEmpty() || agent == m_agents.end()) {
         return {};
     }
+    const AgentConfig config{fromTemplate(*agent)};
     return {
         {u"id"_s, agent->id},
         {u"name"_s, agent->name},
         {u"iconUrl"_s, agent->iconUrl},
         {u"program"_s, agent->program},
-        {u"arguments"_s, agent->arguments},
+        {u"arguments"_s, config.download ? splitArguments(config.arguments) : agent->arguments},
         {u"repository"_s, agent->repository},
+        {u"download"_s, config.download},
+        {u"environment"_s, config.environment},
     };
 }
 
@@ -236,7 +248,7 @@ void AgentRegistry::fail(const QString &error)
 
 QString AgentRegistry::cacheFile() const
 {
-    return m_cacheDir + u"/registry.json"_s;
+    return registryCacheFile();
 }
 
 QString AgentRegistry::svgFile(const QString &url, const QColor &color) const

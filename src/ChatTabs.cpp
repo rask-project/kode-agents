@@ -292,6 +292,12 @@ void ChatTabs::continueSignIn()
 {
     AgentConnection *const connection{browsed()};
     m_browsingSigningIn = false;
+    if (connection != nullptr && !connection->tellsAuthStatus()) {
+        // Started again to read its new sign-in (OpenCode's provider), its sessions listed again.
+        connection->retire();
+        browse(m_browsing);
+        return;
+    }
     if (connection != nullptr) {
         connection->refreshAuthStatus();
     }
@@ -380,7 +386,8 @@ void ChatTabs::close(qint32 index)
         );
         QTimer::singleShot(kCloseWaitMs, this, [this, held]() { release(held); });
     }
-    closed.reset();
+    // After its conversation, which the view removes later and whose bindings read it until then.
+    closed.release()->deleteLater();
     dropUnused();
 }
 
@@ -485,7 +492,8 @@ AgentConnection &ChatTabs::connectionFor(const AgentConfig &agent)
 {
     // The agent's running process, unless its configuration changed or it failed.
     const auto running{std::ranges::find_if(m_connections, [&agent](const auto &connection) {
-        return connection->state() != AgentConnection::State::Failed && connection->agent() == agent;
+        return connection->state() != AgentConnection::State::Failed && !connection->retired() &&
+               connection->agent() == agent;
     })};
     if (running != m_connections.end()) {
         return **running;

@@ -1,3 +1,4 @@
+#include "AgentConfig.h"
 #include "Registry.h"
 
 #include <QtTest>
@@ -35,7 +36,13 @@ constexpr auto registry = R"({
       "name": "Bin Agent",
       "version": "2.0.0",
       "distribution": {
-        "binary": { "darwin-aarch64": { "archive": "example.org/bin.tar.gz", "cmd": "bin-agent" } }
+        "binary": {
+          "darwin-aarch64": { "archive": "example.org/bin.tar.gz", "cmd": "./bin-agent", "args": ["acp"],
+                              "env": { "BIN_ACP": "1" }, "sha256": "abc" },
+          "linux-x86_64": { "archive": "example.org/bin-linux.tar.gz", "cmd": "./bin-agent" },
+          "linux-x86_64-musl": { "archive": "example.org/bin-musl.tar.gz", "cmd": "./bin-agent" },
+          "windows-x86_64": { "cmd": "bin-agent.exe" }
+        }
       }
     },
     { "name": "No Id" }
@@ -67,9 +74,44 @@ private slots:
         QCOMPARE(agents[1].program, QString("uvx"));
         QCOMPARE(agents[1].arguments, (QStringList{"py-agent"}));
 
-        // A binary's archive is not downloaded (A0): listed, not startable.
+        // A binary distribution (A15): downloaded by Kode, its builds by platform (one without an
+        // archive left out).
         QCOMPARE(agents[2].program, QString());
-        QCOMPARE(agents[2].arguments, QStringList());
+        QVERIFY(downloads(agents[2]));
+        QCOMPARE(agents[2].binaries.size(), 3);
+        const Binary mac{*binaryFor(agents[2], platformOf("Darwin arm64"), false)};
+        QCOMPARE(mac.archive, QString("example.org/bin.tar.gz"));
+        QCOMPARE(mac.cmd, QString("./bin-agent"));
+        QCOMPARE(mac.arguments, QStringList{"acp"});
+        QCOMPARE(mac.environment, QStringList{"BIN_ACP=1"});
+        QCOMPARE(mac.sha256, QString("abc"));
+        QCOMPARE(
+            binaryFor(agents[2], platformOf("Linux x86_64"), false)->archive,
+            QString("example.org/bin-linux.tar.gz")
+        );
+        QCOMPARE(
+            binaryFor(agents[2], platformOf("Linux x86_64"), true)->archive,
+            QString("example.org/bin-musl.tar.gz")
+        );
+        QVERIFY(!binaryFor(agents[2], platformOf("Linux aarch64"), false));
+        QVERIFY(!downloads(agents[0]));
+
+        const AgentConfig config{fromTemplate(agents[2])};
+        QVERIFY(config.download);
+        QCOMPARE(config.executable, QString());
+        QCOMPARE(config.arguments, QString("acp"));
+        QCOMPARE(config.environment, QStringList{"BIN_ACP=1"});
+    }
+
+    void namesThePlatform()
+    {
+        QCOMPARE(platformOf("Darwin arm64"), QString("darwin-aarch64"));
+        QCOMPARE(platformOf("Darwin x86_64"), QString("darwin-x86_64"));
+        QCOMPARE(platformOf("Linux aarch64\n"), QString("linux-aarch64"));
+        QCOMPARE(platformOf("Linux amd64"), QString("linux-x86_64"));
+        QCOMPARE(platformOf("FreeBSD amd64"), QString());
+        QCOMPARE(platformOf("Linux riscv64"), QString());
+        QCOMPARE(platformOf(""), QString());
     }
 
     void refusesWhatIsNotARegistry()

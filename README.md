@@ -8,8 +8,13 @@ land. The plan, stage by stage: Kode's `docs/AGENTS.md`.
 Stages A0–A1: the ACP's official registry (`registry.json`), fetched after
 the user's consent and cached, and the agents configured in Settings >
 Plugins > Agents — each from the registry's template (with its icon) or
-`<Custom>`: name, executable, arguments, environment changes. Only the
-`npx`/`uvx` distributions are filled in; a binary's is listed as such.
+`<Custom>`: name, executable, arguments, environment changes. Stage A15: a
+binary distribution is downloaded by Kode as the agent starts — this Mac's
+build, or the folder's host's —, checked against the registry's SHA-256 and
+extracted into a cache by agent and version (a host's `~/.cache/kode/agents`),
+again when the registry has a new version; an npx or uvx agent with a binary
+build too uses it where the runner is missing. The registry is read again
+once a day.
 
 Stage A2: the Agent page in the right panel — the folder's
 sessions as tabs, with any of them (the agents listed with their icons, a

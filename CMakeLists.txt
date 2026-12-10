@@ -62,6 +62,8 @@ kode_add_plugin(kodeplugin_agents
         src/AgentRegistry.cpp
         src/AgentConnection.h
         src/AgentConnection.cpp
+        src/BinaryInstall.h
+        src/BinaryInstall.cpp
         src/Chat.h
         src/Chat.cpp
         src/ChatTabs.h

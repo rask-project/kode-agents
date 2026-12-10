@@ -26,7 +26,11 @@ Item {
     property url folder
 
     readonly property ChatTabs tabs: Chats.at(page.folder)
+    // An agent that does not tell its sign-in (OpenCode): its ways shown on request, not as a step.
+    property bool offeringSignIn: false
 
+    // The registry, refreshed once a day while it may be (A15: the downloaded agents' versions).
+    Component.onCompleted: AgentRegistry.load()
     Component.onDestruction: page.tabs.stopBrowsing()
 
     // A past session's ×: deleted on its agent once confirmed, else off the list.
@@ -429,16 +433,26 @@ Item {
                     }
                     BarButton {
                         Layout.alignment: Qt.AlignTop
+                        visible: page.tabs.browsingAuthState === "" && page.tabs.browsingSignInMethods.length > 0
+                        checkable: true
+                        checked: page.offeringSignIn
+                        icon.name: "person.crop.circle"
+                        toolTip: qsTr("Sign In…")
+                        onClicked: page.offeringSignIn = !page.offeringSignIn
+                    }
+                    BarButton {
+                        Layout.alignment: Qt.AlignTop
                         visible: page.tabs.browsingCanSignOut
                         icon.name: "rectangle.portrait.and.arrow.right"
                         toolTip: qsTr("Sign Out…")
                         onClicked: signOutAlert.open()
                     }
                 }
-                // Signed out: its ways to sign in; one in Terminal, Continue once it is done.
+                // Signed out, or asked for where the agent does not tell (OpenCode: it runs without, a
+                // sign-in picks a provider): its ways to sign in; one in Terminal, Continue once done.
                 Flow {
                     Layout.fillWidth: true
-                    visible: page.tabs.browsingAuthState === "unauthenticated" && !page.tabs.browsingSigningIn
+                    visible: (page.tabs.browsingAuthState === "unauthenticated" || (page.tabs.browsingAuthState === "" && page.offeringSignIn)) && !page.tabs.browsingSigningIn
                     spacing: 6
 
                     Repeater {
@@ -448,7 +462,10 @@ Item {
                             required property var modelData
 
                             text: modelData.terminal ? qsTr("%1 in Terminal…").arg(modelData.name) : modelData.name
-                            onClicked: page.tabs.signIn(modelData.id)
+                            onClicked: {
+                                page.offeringSignIn = false;
+                                page.tabs.signIn(modelData.id);
+                            }
 
                             HelpTag {
                                 text: parent.modelData.description ?? ""

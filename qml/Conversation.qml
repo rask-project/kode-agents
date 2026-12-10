@@ -45,7 +45,11 @@ Item {
         property: "watched"
         value: conversation.visible && conversation.Window.active
     }
-    Component.onDestruction: conversation.chat.watched = false
+    // A closed tab's chat may be gone first.
+    Component.onDestruction: {
+        if (conversation.chat)
+            conversation.chat.watched = false;
+    }
     // The Markdown plugin's view (this one's dependency); plain text without it. Parented:
     // the JavaScript engine collects a component it owns, leaving the agent's messages blank.
     readonly property Component markdownView: Qt.createComponent("KodePlugins.Markdown", "MarkdownView", Component.PreferSynchronous, conversation)
@@ -619,9 +623,9 @@ Item {
                             required property string modelData
                             required property int index
 
-                            readonly property bool inView: chip.index === 0 && conversation.chat.viewAttached
+                            readonly property bool inView: chip.index === 0 && (conversation.chat?.viewAttached ?? false)
 
-                            readonly property string thumbnail: conversation.chat.attachmentThumbnails[chip.index] ?? ""
+                            readonly property string thumbnail: conversation.chat?.attachmentThumbnails[chip.index] ?? ""
 
                             width: Math.min(chipRow.implicitWidth + 12, composerColumn.width)
                             height: chip.thumbnail !== "" ? 40 : 20
@@ -642,7 +646,7 @@ Item {
 
                                 IconImage {
                                     visible: chip.thumbnail === ""
-                                    name: conversation.chat.attachmentIcons[chip.index] ?? "doc.text"
+                                    name: conversation.chat?.attachmentIcons[chip.index] ?? "doc.text"
                                     sourceSize.width: 10
                                     sourceSize.height: 10
                                     color: SystemColors.secondaryLabel

@@ -44,7 +44,9 @@ QVariant ConfiguredAgents::data(const QModelIndex &index, int role) const
     case IconUrlRole:
         return agent.iconUrl;
     case ExecutableRole:
-        return agent.executable;
+        return agent.download ? tr("Downloaded by Kode") : agent.executable;
+    case DownloadRole:
+        return agent.download;
     default:
         return {};
     }
@@ -56,13 +58,14 @@ QHash<int, QByteArray> ConfiguredAgents::roleNames() const
         {NameRole, "name"},
         {IconUrlRole, "iconUrl"},
         {ExecutableRole, "executable"},
+        {DownloadRole, "download"},
     };
     return names;
 }
 
 bool ConfiguredAgents::isSavable() const
 {
-    return !m_draft.name.trimmed().isEmpty() && !m_draft.executable.trimmed().isEmpty();
+    return !m_draft.name.trimmed().isEmpty() && (m_draft.download || !m_draft.executable.trimmed().isEmpty());
 }
 
 QString ConfiguredAgents::executableStatus() const
@@ -141,7 +144,12 @@ void ConfiguredAgents::applyTemplate(const QVariantMap &entry)
             .program = entry.value(u"program"_s).toString(),
             .arguments = entry.value(u"arguments"_s).toStringList(),
         })};
-        filled.environment = std::move(m_draft.environment);
+        filled.download = entry.value(u"download"_s).toBool();
+        if (filled.download) {
+            filled.environment = entry.value(u"environment"_s).toStringList();
+        } else {
+            filled.environment = std::move(m_draft.environment);
+        }
         filled.instructions = std::move(m_draft.instructions);
         m_draft = std::move(filled);
     }
@@ -233,7 +241,7 @@ void ConfiguredAgents::checkExecutable()
     m_checkTimer.stop();
     m_checkRun.reset();
     const QString program{m_draft.executable.trimmed()};
-    if (program.isEmpty()) {
+    if (program.isEmpty() || m_draft.download) {
         setCheck(Check::None);
         return;
     }

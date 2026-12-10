@@ -18,7 +18,9 @@ inline constexpr auto reviewEditsKey = "plugins/agents/settings/reviewEdits";
 // it. `templateId` names the registry's entry it was filled from, empty for
 // <Custom>; `arguments` is kept as typed, split as a shell would when the
 // agent starts; `environment` holds NAME=value changes; `instructions` go to
-// each session where the agent takes them (A5: systemPrompt).
+// each session where the agent takes them (A5: systemPrompt). `download`: a
+// binary distribution of the registry's entry, downloaded by Kode where the
+// agent runs (A15): no executable.
 struct AgentConfig {
     QString name;
     QString templateId;
@@ -27,6 +29,7 @@ struct AgentConfig {
     QString arguments;
     QStringList environment;
     QString instructions;
+    bool download{false};
 
     bool operator==(const AgentConfig &) const = default;
 };
@@ -39,8 +42,8 @@ struct AgentConfig {
 [[nodiscard]] QString agentsToJson(const QList<AgentConfig> &agents);
 [[nodiscard]] QList<AgentConfig> agentsFromJson(const QString &json);
 
-// The registry's entry as a configuration: its name, icon and command (empty
-// for a binary distribution, which Kode does not download).
+// The registry's entry as a configuration: its name, icon and command (a binary
+// distribution: `download`, this Mac's build's arguments and environment).
 [[nodiscard]] AgentConfig fromTemplate(const Agent &agent);
 
 // Arguments joined so splitArguments() gives them back: quoted where a space,

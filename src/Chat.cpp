@@ -1055,8 +1055,13 @@ void Chat::openLocation(const QString &path, qint32 line) const
 
 void Chat::placeReached(const QString &path, qint32 line) const
 {
+    const QUrl file{fileUrl(m_folder, path)};
+    // The folder itself (OpenCode's listings): not a document, here nor on a host.
+    if (file.adjusted(QUrl::StripTrailingSlash) == m_folder.adjusted(QUrl::StripTrailingSlash)) {
+        return;
+    }
     if (sdk::Workspace *const workspace{sdk::Workspace::shared()}; m_follow && workspace != nullptr) {
-        workspace->preview(fileUrl(m_folder, path), line);
+        workspace->preview(file, line);
     }
 }
 

@@ -150,11 +150,12 @@ ColumnLayout {
                 required property string name
                 required property string iconUrl
                 required property string executable
+                required property bool download
 
                 implicitWidth: ListView.view.width
                 label: agentRow.name
                 detail: agentRow.executable
-                monospaceDetail: true
+                monospaceDetail: !agentRow.download
                 showSeparator: agentRow.index > 0
                 selectable: true
                 highlighted: ConfiguredAgents.editing && ConfiguredAgents.editedRow === agentRow.index
@@ -181,7 +182,7 @@ ColumnLayout {
 
         FormRow {
             label: qsTr("Template")
-            detail: page.entry.id !== undefined && page.entry.program === "" ? qsTr("Distributed as a binary: install it (%1), then choose its executable.").arg(page.entry.repository) : ""
+            detail: ConfiguredAgents.download ? qsTr("Downloaded by Kode when it starts, for this Mac or the folder's host, and again when the registry has a new version.") : page.entry.id !== undefined && page.entry.program === "" ? qsTr("Not distributed for macOS or Linux: install it (%1), then choose its executable.").arg(page.entry.repository) : ""
             showSeparator: false
 
             ComboBox {
@@ -246,6 +247,7 @@ ColumnLayout {
             }
         }
         FormRow {
+            visible: !ConfiguredAgents.download
             label: qsTr("Executable")
             detail: ConfiguredAgents.executableStatus
 

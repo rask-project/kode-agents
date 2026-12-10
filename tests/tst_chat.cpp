@@ -3,16 +3,23 @@
 #include "ChatTabs.h"
 #include "Chats.h"
 #include "McpServers.h"
+#include "Registry.h"
 #include "SessionOptions.h"
 #include "SignIn.h"
 
 #include <Kode/Sdk/Host.h>
 #include <Kode/Sdk/Process.h>
 
+#include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -238,8 +245,28 @@ private slots:
                 .environment = {"STANDIN_AUTH_FILE=" + authFile()},
                 .instructions = {}
             },
+            AgentConfig{
+                .name = "Downloaded",
+                .templateId = "standin-binary",
+                .iconUrl = {},
+                .executable = {},
+                .arguments = {},
+                .environment = {},
+                .instructions = {},
+                .download = true
+            },
+            AgentConfig{
+                .name = "No npx",
+                .templateId = "standin-binary",
+                .iconUrl = {},
+                .executable = "/no/such/folder/npx",
+                .arguments = "some-package --acp",
+                .environment = {},
+                .instructions = {}
+            },
         };
         QSettings{}.setValue(agentsKey, agentsToJson(agents));
+        QStandardPaths::setTestModeEnabled(true);
     }
 
     void talksWithAnAgent()
@@ -798,6 +825,83 @@ private slots:
         chat.sendQueued(0);
         QTRY_COMPARE(prompts().last(), QString("after"));
         QVERIFY(chat.queued().isEmpty());
+    }
+
+    // A15: a binary distribution downloaded, checked, extracted and started; a bad checksum
+    // refused, keeping what was there; a new version replacing the old one.
+    void downloadsABinaryAgent()
+    {
+        QTemporaryDir source;
+        QVERIFY(QDir{source.path()}.mkpath("pkg/bin"));
+        QVERIFY(QFile::copy(STANDIN, source.filePath("pkg/bin/standin")));
+        const QString archive{source.filePath("standin.tar.gz")};
+        QProcess tar;
+        tar.start("/usr/bin/tar", {"-czf", archive, "-C", source.filePath("pkg"), "bin"});
+        QVERIFY(tar.waitForFinished() && tar.exitCode() == 0);
+        QFile packed{archive};
+        QVERIFY(packed.open(QIODevice::ReadOnly));
+        const QString sum{QCryptographicHash::hash(packed.readAll(), QCryptographicHash::Sha256).toHex()};
+        const auto publish{[&archive](const QString &version, const QString &checksum) {
+            const QJsonObject build{
+                {"archive", QUrl::fromLocalFile(archive).toString()},
+                {"cmd", "./bin/standin"},
+                {"sha256", checksum}
+            };
+            const QJsonObject registry{
+                {"version", "1"},
+                {"agents",
+                 QJsonArray{QJsonObject{
+                     {"id", "standin-binary"},
+                     {"name", "Stand-in Binary"},
+                     {"version", version},
+                     {"distribution",
+                      QJsonObject{{"binary", QJsonObject{{"darwin-aarch64", build}, {"darwin-x86_64", build}}}}},
+                 }}},
+            };
+            QDir{}.mkpath(QFileInfo{registryCacheFile()}.path());
+            QFile file{registryCacheFile()};
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QJsonDocument{registry}.toJson());
+        }};
+        const QString binaries{
+            QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/plugins/agents/binaries/standin-binary"
+        };
+        QDir{binaries}.removeRecursively();
+        const auto opened{[](const QTemporaryDir &folder) {
+            auto tabs{std::make_unique<ChatTabs>(QUrl::fromLocalFile(folder.path()))};
+            tabs->open(5);
+            return tabs;
+        }};
+
+        publish("1.0", sum);
+        const QTemporaryDir first;
+        const auto tabs{opened(first)};
+        QTRY_VERIFY_WITH_TIMEOUT(tabs->currentChat()->state() != "starting", 15000);
+        QCOMPARE(tabs->currentChat()->error(), QString{});
+        QCOMPARE(tabs->currentChat()->state(), QString("ready"));
+        QVERIFY(QFileInfo{binaries + "/1.0/bin/standin"}.isExecutable());
+
+        publish("2.0", QString(64, '0'));
+        const QTemporaryDir second;
+        const auto refused{opened(second)};
+        QTRY_COMPARE_WITH_TIMEOUT(refused->currentChat()->state(), QString("failed"), 15000);
+        QVERIFY2(refused->currentChat()->error().contains("checksum"), qPrintable(refused->currentChat()->error()));
+        QVERIFY(QFileInfo::exists(binaries + "/1.0"));
+        QCOMPARE(QDir{binaries}.entryList(QDir::Dirs | QDir::NoDotAndDotDot), QStringList{"1.0"});
+
+        publish("3.0", sum);
+        const QTemporaryDir third;
+        const auto updated{opened(third)};
+        QTRY_COMPARE_WITH_TIMEOUT(updated->currentChat()->state(), QString("ready"), 15000);
+        QCOMPARE(QDir{binaries}.entryList(QDir::Dirs | QDir::NoDotAndDotDot), QStringList{"3.0"});
+
+        // Its npx missing: the binary build instead, with the build's arguments.
+        const QTemporaryDir fourth;
+        auto runner{std::make_unique<ChatTabs>(QUrl::fromLocalFile(fourth.path()))};
+        runner->open(6);
+        QTRY_COMPARE_WITH_TIMEOUT(runner->currentChat()->state(), QString("ready"), 15000);
+        QCOMPARE(runner->currentChat()->agentName(), QString("No npx"));
+        QDir{binaries}.removeRecursively();
     }
 
     void saysWhyAnAgentDidNotStart()

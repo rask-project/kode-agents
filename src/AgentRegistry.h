@@ -53,7 +53,8 @@ public:
     [[nodiscard]] qint32 iconRevision() const noexcept { return m_iconRevision; }
 
     // Load: the cached registry when there is one, else a fetch — once the
-    // consent is "allow". Without it nothing happens; the page asks.
+    // consent is "allow"; again from the registry once the cache is a day old.
+    // Without it nothing happens; the page asks.
     Q_INVOKABLE void load();
     // Fetch again, whatever the cache holds (consented or not).
     Q_INVOKABLE void fetchOnce();
