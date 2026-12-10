@@ -130,6 +130,11 @@ public:
     [[nodiscard]] bool labelColumn(quint64) const override { return false; }
     void setLabelColumn(quint64, bool) override {}
     void open(const QUrl &, qint32, qint32) override {}
+    void preview(const QUrl &file, qint32 line) override
+    {
+        previews.append(file.fileName() + ':' + QString::number(line));
+    }
+    QStringList previews;
     void compare(const QUrl &, const QString &, const QString &, const QStringList &) override {}
     void openText(const QUrl &, const QString &, const QString &) override {}
     void merge(const QUrl &, const QString &) override {}
@@ -400,6 +405,33 @@ private slots:
         );
         QCOMPARE(transcript.items().at(rowOf(transcript, "user")).entries.size(), 2);
         QCOMPARE(chat.attachmentIcons().count("photo"), 0);
+        tabs.close(0);
+    }
+
+    void followsTheAgent()
+    {
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.open(0);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        m_host.previews.clear();
+
+        // Off: nothing shown; the places kept for their links.
+        tabs.setFollow(false);
+        chat.send("follow");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QVERIFY(m_host.previews.isEmpty());
+        const Transcript &transcript{*chat.transcript()};
+        const QVariantMap place{transcript.items().at(rowOf(transcript, "tool")).locations.at(0).toMap()};
+        QCOMPARE(place.value("path").toString(), m_folder.filePath("b.txt"));
+        QCOMPARE(place.value("line").toInt(), 4);
+
+        // On: each new place of the running call, not the settled one's again.
+        tabs.setFollow(true);
+        chat.send("follow");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(m_host.previews, QStringList({"a.txt:-1", "b.txt:4"}));
+        tabs.setFollow(false);
         tabs.close(0);
     }
 

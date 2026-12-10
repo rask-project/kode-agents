@@ -29,6 +29,7 @@ bool g_auth{false};
 QJsonObject g_elicitation;
 // The session the prompt being answered is in.
 QString g_session{"s1"};
+QString g_cwd;
 // --sessions: the sessions it lists, newest first, and what it was asked.
 QJsonArray g_listed{
     QJsonObject{{"sessionId", "past-a"}, {"title", "Alpha"}, {"updatedAt", "2026-01-02T10:00:00Z"}},
@@ -355,6 +356,27 @@ bool newerUpdates(const QString &text)
         update({{"sessionUpdate", "plan_removed"}, {"planId", "p2"}});
         return true;
     }
+    if (text == "follow") {
+        const QString folder{g_cwd};
+        const auto place{[&folder](const QString &name, qint32 line) {
+            QJsonObject location{{"path", folder + '/' + name}};
+            if (line > 0) {
+                location.insert("line", line);
+            }
+            return QJsonArray{location};
+        }};
+        update(
+            {{"sessionUpdate", "tool_call"},
+             {"toolCallId", "f1"},
+             {"title", "Read"},
+             {"kind", "read"},
+             {"status", "in_progress"},
+             {"locations", place("a.txt", 0)}}
+        );
+        update({{"sessionUpdate", "tool_call_update"}, {"toolCallId", "f1"}, {"locations", place("b.txt", 5)}});
+        update({{"sessionUpdate", "tool_call_update"}, {"toolCallId", "f1"}, {"status", "completed"}});
+        return true;
+    }
     if (text == "notice") {
         update(
             {{"sessionUpdate", "notice"},
@@ -616,6 +638,7 @@ int main(int argc, char *argv[])
                   }}}
             );
         } else if (method == "session/new") {
+            g_cwd = params.value("cwd").toString();
             if (g_sessions && listedAt("s1") < 0) {
                 g_listed.prepend(QJsonObject{{"sessionId", "s1"}, {"updatedAt", "2026-01-03T10:00:00Z"}});
             }

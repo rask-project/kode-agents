@@ -53,6 +53,8 @@ public:
         // A subagent's session: a subagent's own, a tool call's (its content's "session"), a
         // message's other end.
         SessionRole,
+        // A tool call's places: each {path, line} (line 0-based, -1: none).
+        LocationsRole,
     };
     // A change to a file as an agent's diff tells it: a snippet or the whole file.
     struct Change {
@@ -79,6 +81,7 @@ public:
         // An elicitation asked as a permission (Qwen Code's questions): the option that answers it.
         QString answerOption;
         QString session;
+        QVariantList locations;
         Change change;
     };
 
@@ -151,6 +154,8 @@ public:
 
 signals:
     void titleChanged();
+    // A running tool call reached a new place (A11: Follow), line 0-based or -1.
+    void placeReached(const QString &path, qint32 line);
 
 private:
     void appendChunk(const QString &kind, const QJsonObject &update);

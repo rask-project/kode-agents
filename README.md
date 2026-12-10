@@ -71,6 +71,11 @@ removed), the agent's notices in their severity's color, context compaction
 (a divider, its summary), subagents as cards with their own conversation
 nested under them, and a request the agent cancels closed on the page.
 
+Stage A11: following the agent — a tool call's places are links (opened at
+their line), and Follow (the eye in the tabs' bar) previews each new place of
+a running call in the editor, the focus left in the conversation (SDK 1.12's
+`Workspace.preview()`).
+
 ## Building
 
 Against Kode's plugin SDK: the `KodeSdk-<version>-macos-arm64.tar.xz` of a

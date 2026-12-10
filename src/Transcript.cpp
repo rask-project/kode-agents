@@ -138,6 +138,8 @@ QVariant Transcript::data(const QModelIndex &index, int role) const
         return item.error;
     case SessionRole:
         return item.session;
+    case LocationsRole:
+        return item.locations;
     default:
         return {};
     }
@@ -157,6 +159,7 @@ QHash<int, QByteArray> Transcript::roleNames() const
         {ValuesRole, "values"},
         {ErrorRole, "error"},
         {SessionRole, "session"},
+        {LocationsRole, "locations"},
     };
     return names;
 }
@@ -499,7 +502,28 @@ void Transcript::updateTool(const QJsonObject &update, bool added)
     if (item.detail.isEmpty() && update.value(u"locations"_s).isArray()) {
         item.detail = firstLocation(update.value(u"locations"_s).toArray());
     }
+    QVariantList reached;
+    if (update.value(u"locations"_s).isArray()) {
+        for (const auto &value : update.value(u"locations"_s).toArray()) {
+            const QJsonObject location{value.toObject()};
+            // The protocol's lines are 1-based.
+            const qint64 line{location.value(u"line"_s).toInteger(0)};
+            reached.append(QVariantMap{
+                {u"path"_s, location.value(u"path"_s).toString()},
+                {u"line"_s, static_cast<qint32>(line - 1)},
+            });
+        }
+    }
+    const bool moved{!reached.isEmpty() && reached != item.locations};
+    if (!reached.isEmpty()) {
+        item.locations = std::move(reached);
+    }
+    const bool running{!settled(item.status)};
+    const QVariantMap last{item.locations.isEmpty() ? QVariantMap{} : item.locations.last().toMap()};
     changed(row);
+    if (moved && running) {
+        emit placeReached(last.value(u"path"_s).toString(), last.value(u"line"_s).toInt());
+    }
 }
 
 void Transcript::setPlan(const QJsonArray &entries)

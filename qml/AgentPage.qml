@@ -239,6 +239,13 @@ Item {
                     }
                 }
             }
+            // The agents' reads and edits shown in the editor as they happen.
+            BarButton {
+                icon.name: "eye"
+                toolTip: page.tabs.follow ? qsTr("Stop Following the Agent") : qsTr("Follow the Agent")
+                checked: page.tabs.follow
+                onClicked: page.tabs.follow = !page.tabs.follow
+            }
             BarButton {
                 icon.name: "plus"
                 toolTip: qsTr("New Session")

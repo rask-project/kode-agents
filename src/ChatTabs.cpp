@@ -23,6 +23,7 @@ namespace
 
 // How long a closed session's agent is kept for session/close's answer.
 constexpr qint32 kCloseWaitMs{2000};
+constexpr auto followKey{"plugins/agents/settings/follow"};
 
 QList<AgentConfig> configuredAgents()
 {
@@ -76,6 +77,21 @@ QHash<int, QByteArray> ChatTabs::roleNames() const
         {StateRole, "chatState"},
     };
     return names;
+}
+
+bool ChatTabs::follow() const
+{
+    return QSettings{}.value(followKey, false).toBool();
+}
+
+void ChatTabs::setFollow(bool follow)
+{
+    if (follow == this->follow()) {
+        return;
+    }
+    QSettings{}.setValue(followKey, follow);
+    std::ranges::for_each(m_tabs, [follow](const std::unique_ptr<Chat> &chat) { chat->setFollow(follow); });
+    emit followChanged();
 }
 
 void ChatTabs::setCurrent(qint32 current)
@@ -428,6 +444,7 @@ void ChatTabs::add(const AgentConfig &agent, const Chat::Past &past)
 {
     AgentConnection &connection{connectionFor(agent)};
     auto chat{std::make_unique<Chat>(connection, m_folder, past)};
+    chat->setFollow(follow());
     // Ours: QML would collect what a model's role returns.
     QJSEngine::setObjectOwnership(chat.get(), QJSEngine::CppOwnership);
     const Chat *const added{chat.get()};

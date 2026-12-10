@@ -185,6 +185,7 @@ Chat::Chat(AgentConnection &connection, QUrl folder, Past past, QObject *parent)
             setTitle(m_transcript.title());
         }
     });
+    connect(&m_transcript, &Transcript::placeReached, this, &Chat::placeReached);
     connect(&connection, &AgentConnection::stateChanged, this, &Chat::connectionChanged);
     if (const sdk::Workspace *const workspace{sdk::Workspace::shared()}; workspace != nullptr) {
         connect(workspace, &sdk::Workspace::activeDocumentChanged, this, [this]() {
@@ -891,6 +892,7 @@ void Chat::sessionUpdate(const QString &sessionId, const QJsonObject &update)
         if (!child.isEmpty() && !m_subagents.contains(child)) {
             auto transcript{std::make_unique<Transcript>()};
             transcript->setSessionId(child);
+            connect(transcript.get(), &Transcript::placeReached, this, &Chat::placeReached);
             QQmlEngine::setObjectOwnership(transcript.get(), QQmlEngine::CppOwnership);
             m_subagents.emplace(child, std::move(transcript));
             if (m_connection != nullptr) {
@@ -910,6 +912,20 @@ void Chat::sessionUpdate(const QString &sessionId, const QJsonObject &update)
     }
     countWriting(update);
     m_transcript.apply(update);
+}
+
+void Chat::openLocation(const QString &path, qint32 line) const
+{
+    if (sdk::Workspace *const workspace{sdk::Workspace::shared()}; workspace != nullptr) {
+        workspace->open(fileUrl(m_folder, path), line);
+    }
+}
+
+void Chat::placeReached(const QString &path, qint32 line) const
+{
+    if (sdk::Workspace *const workspace{sdk::Workspace::shared()}; m_follow && workspace != nullptr) {
+        workspace->preview(fileUrl(m_folder, path), line);
+    }
 }
 
 Transcript *Chat::subagent(const QString &sessionId)

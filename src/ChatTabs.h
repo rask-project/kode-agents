@@ -26,6 +26,8 @@ class ChatTabs : public QAbstractListModel
     QML_UNCREATABLE("Chats.at(folder) makes them.")
     // The tab shown; -1: the agents to pick from.
     Q_PROPERTY(qint32 current READ current WRITE setCurrent NOTIFY currentChanged)
+    // A11: the agents' reads and edits previewed in the editor as they happen; kept in settings.
+    Q_PROPERTY(bool follow READ follow WRITE setFollow NOTIFY followChanged)
     Q_PROPERTY(kode::plugins::agents::Chat *currentChat READ currentChat NOTIFY currentChanged)
     // The configured agent (Settings' row) whose sessions are shown, started for them; -1: none.
     Q_PROPERTY(qint32 browsing READ browsing NOTIFY browsingChanged)
@@ -64,6 +66,8 @@ public:
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
     [[nodiscard]] qint32 current() const noexcept { return m_current; }
+    [[nodiscard]] bool follow() const;
+    void setFollow(bool follow);
     void setCurrent(qint32 current);
     [[nodiscard]] Chat *currentChat() const;
     // The folder's past sessions, newest first: each {id, agent, title, updated, listed,
@@ -104,6 +108,7 @@ public:
 
 signals:
     void currentChanged();
+    void followChanged();
     void sessionsChanged();
     void browsingChanged();
     // A request about past sessions failed: why.

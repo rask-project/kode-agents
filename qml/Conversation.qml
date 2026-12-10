@@ -791,6 +791,7 @@ Item {
             required property var values
             required property string error
             required property string session
+            required property var locations
 
             // In a subagent's conversation, nested under its card: what acts on the main one's
             // rows by index (Review) is left out.
@@ -963,10 +964,44 @@ Item {
                             }
                         }
                     }
+                    // Its places, each opened in the editor at its line.
+                    Flow {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 19
+                        visible: row.locations.length > 0
+                        spacing: 8
+
+                        Repeater {
+                            model: row.locations
+
+                            delegate: Label {
+                                id: place
+
+                                required property var modelData
+
+                                text: place.modelData.path.split("/").pop() + (place.modelData.line >= 0 ? ":" + (place.modelData.line + 1) : "")
+                                font.pixelSize: 10
+                                font.underline: placeHover.hovered
+                                color: SystemColors.controlAccent
+
+                                HoverHandler {
+                                    id: placeHover
+
+                                    cursorShape: Qt.PointingHandCursor
+                                }
+                                TapHandler {
+                                    onTapped: conversation.chat.openLocation(place.modelData.path, place.modelData.line)
+                                }
+                                HelpTag {
+                                    text: place.modelData.path
+                                }
+                            }
+                        }
+                    }
                     Label {
                         Layout.fillWidth: true
                         Layout.leftMargin: 19
-                        visible: row.detail !== ""
+                        visible: row.detail !== "" && (row.locations.length === 0 || row.detail !== row.locations[0].path)
                         // A command's last lines while closed; a tool's first ones.
                         text: row.open || row.toolKind !== "execute" ? row.detail : row.detail.split("\n").filter(line => line !== "").slice(-4).join("\n")
                         wrapMode: Text.Wrap
@@ -1378,7 +1413,7 @@ Item {
 
                         Label {
                             width: parent.width
-                            text: row.detail === "to" ? qsTr("To %1").arg(conversation.chat.sessionName(row.session)) : qsTr("From %1").arg(conversation.chat.sessionName(row.session))
+                            text: row.detail === "to" ? qsTr("To %1").arg(conversation.chat?.sessionName(row.session) ?? "") : qsTr("From %1").arg(conversation.chat?.sessionName(row.session) ?? "")
                             font.pixelSize: 10
                             font.weight: Font.Medium
                             color: SystemColors.secondaryLabel

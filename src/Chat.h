@@ -154,6 +154,10 @@ public:
     // The change of a tool call or a permission in the transcript's `row`, in Kode's diff
     // view: the whole file where its text is found there, else as the agent told it.
     Q_INVOKABLE void reviewChange(qint32 row);
+    // A tool call's place in the editor (line 0-based, -1: the file only).
+    Q_INVOKABLE void openLocation(const QString &path, qint32 line) const;
+    // Follow (A11): each new place of a running tool call previewed in the editor.
+    void setFollow(bool follow) noexcept { m_follow = follow; }
     Q_INVOKABLE void rejectEdit(qint32 row);
 
     // A subagent's conversation (A10: a child session of this one's agent, its updates as the
@@ -185,6 +189,7 @@ signals:
     void attachmentsChanged();
 
 private:
+    void placeReached(const QString &path, qint32 line) const;
     // `read` on a worker, its attachment added here (unless this chat is gone by then).
     void prepare(std::function<std::expected<Attachment, QString>()> read);
     void endElicitation(qint32 row, const QString &status, const QString &action);
@@ -249,6 +254,7 @@ private:
     qint32 m_terminalSerial{0};
     qint32 m_preparing{0};
     bool m_opening{false};
+    bool m_follow{false};
     // The title is the user's.
     bool m_named{false};
 };
