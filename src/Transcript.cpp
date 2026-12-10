@@ -84,7 +84,91 @@ bool settled(const QString &status)
     return status == u"completed"_s || status == u"failed"_s || status == u"cancelled"_s;
 }
 
+// `text` in a fence longer than any run of backticks in it.
+QString fenced(const QString &text)
+{
+    qsizetype longest{0};
+    qsizetype run{0};
+    std::ranges::for_each(text, [&longest, &run](QChar character) {
+        run = character == u'`' ? run + 1 : 0;
+        longest = std::max(longest, run);
+    });
+    const QString fence(std::max<qsizetype>(3, longest + 1), u'`');
+    return fence + u'\n' + text + (text.endsWith(u'\n') ? QString{} : u"\n"_s) + fence;
+}
+
+QString quoted(const QString &text)
+{
+    return u"> "_s + QString{text}.replace(u'\n', u"\n> "_s);
+}
+
+QString planMarkdown(const Transcript::Item &item)
+{
+    QStringList lines{u"**Plan**"_s};
+    if (!item.text.isEmpty()) {
+        lines.append(item.text);
+    }
+    std::ranges::transform(item.entries, std::back_inserter(lines), [](const QVariant &value) {
+        const QVariantMap entry{value.toMap()};
+        const bool done{entry.value(u"status"_s).toString() == u"completed"_s};
+        return (done ? u"- [x] "_s : u"- [ ] "_s) + entry.value(u"content"_s).toString();
+    });
+    return lines.join(u'\n');
+}
+
+QString toolMarkdown(const Transcript::Item &item)
+{
+    const QString title{u"- **%1**"_s.arg(item.title.isEmpty() ? item.toolKind : item.title)};
+    return item.detail.isEmpty() ? title : title + u"\n\n"_s + fenced(item.detail);
+}
+
+// An item but a prompt or a message, as Markdown; empty: left out.
+QString otherMarkdown(const Transcript::Item &item)
+{
+    if (item.kind == u"thought"_s) {
+        return quoted(item.text);
+    }
+    if (item.kind == u"tool"_s) {
+        return toolMarkdown(item);
+    }
+    if (item.kind == u"plan"_s) {
+        return planMarkdown(item);
+    }
+    if (item.kind == u"permission"_s || item.kind == u"edit"_s) {
+        return u"*%1: %2*"_s.arg(item.title, item.kind == u"edit"_s ? item.status : item.text);
+    }
+    if (item.kind == u"elicitation"_s || item.kind == u"message"_s) {
+        return quoted(item.text);
+    }
+    return item.text.isEmpty() ? QString{} : u"*%1*"_s.arg(item.text);
+}
+
 } // namespace
+
+QString Transcript::markdown(const QString &agent) const
+{
+    QStringList parts;
+    if (!m_title.isEmpty()) {
+        parts.append(u"# "_s + m_title);
+    }
+    QString speaker;
+    for (const Item &item : m_items) {
+        const bool spoken{item.kind == u"user"_s || item.kind == u"agent"_s};
+        if (spoken) {
+            const QString who{item.kind == u"user"_s ? tr("You") : agent};
+            if (who != speaker) {
+                parts.append(u"## "_s + who);
+                speaker = who;
+            }
+            parts.append(item.text);
+            continue;
+        }
+        if (const QString text{otherMarkdown(item)}; !text.isEmpty()) {
+            parts.append(text);
+        }
+    }
+    return parts.join(u"\n\n"_s) + u'\n';
+}
 
 QString contentText(const QJsonObject &block)
 {

@@ -117,6 +117,10 @@ public:
     Q_INVOKABLE void find(const QString &text, bool caseSensitive, bool regularExpression);
     Q_INVOKABLE void findNext();
     Q_INVOKABLE void findPrevious();
+    // The conversation as Markdown (A14's export): the prompts and messages under who wrote
+    // them (`agent`'s name), thoughts quoted, tool calls by title with their output fenced,
+    // plans as task lists, what was asked and answered in italics.
+    [[nodiscard]] QString markdown(const QString &agent) const;
     [[nodiscard]] const QList<Item> &items() const noexcept { return m_items; }
 
     // The change of a tool call or a permission (its tool call's), if it has one.

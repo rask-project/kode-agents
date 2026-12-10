@@ -1032,6 +1032,57 @@ Item {
         }
     }
 
+    // Export (A14, the page's button): the conversation as Markdown, in a new document or a file.
+    function showExport() {
+        exportMenu.active = true;
+    }
+
+    Loader {
+        id: exportMenu
+
+        active: false
+        sourceComponent: Menu {
+            id: exportChoices
+
+            popupType: Popup.Native
+
+            Component.onCompleted: Qt.callLater(exportChoices.popup)
+            onClosed: Qt.callLater(() => exportMenu.active = false)
+
+            MenuItem {
+                text: qsTr("Open as New Document")
+                onTriggered: Workspace.openNew(conversation.chat.markdown(), "Markdown")
+            }
+            MenuItem {
+                text: qsTr("Save as Markdown…")
+                onTriggered: exportDialog.active = true
+            }
+        }
+    }
+
+    Loader {
+        id: exportDialog
+
+        active: false
+        sourceComponent: FileDialog {
+            title: qsTr("Export Conversation")
+            fileMode: FileDialog.SaveFile
+            defaultSuffix: "md"
+            nameFilters: [qsTr("Markdown (*.md)")]
+            currentFolder: Workspace.folder
+            selectedFile: Workspace.folder.toString() + "/" + (conversation.chat.title || qsTr("Conversation")).replace(/[\/:]/g, "-") + ".md"
+            onAccepted: {
+                Files.writeText(selectedFile, conversation.chat.markdown(), error => {
+                    if (error)
+                        conversation.chat.exportFailed(error);
+                });
+                exportDialog.active = false;
+            }
+            onRejected: exportDialog.active = false
+            Component.onCompleted: open()
+        }
+    }
+
     // The paperclip's Image… and Audio…, made when chosen.
     Loader {
         id: mediaDialog

@@ -161,6 +161,37 @@ private slots:
         QVERIFY(transcript.findError().isEmpty());
         QVERIFY(transcript.found().isEmpty());
     }
+
+    // A14's export.
+    void writesMarkdown()
+    {
+        Transcript transcript;
+        transcript.apply(update(R"({"sessionUpdate": "session_info_update", "title": "Speed"})"));
+        transcript.addUser("Make it faster");
+        transcript.apply(
+            update(R"({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "Look first"}})")
+        );
+        transcript.apply(
+            update(R"({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Reading it."}})")
+        );
+        transcript.apply(
+            update(R"({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run ls", "kind": "execute",)"
+                   R"( "content": [{"type": "content", "content": {"type": "text", "text": "a ```b```"}}]})")
+        );
+        transcript.apply(update(
+            R"({"sessionUpdate": "plan", "entries": [{"content": "Look", "priority": "high", "status": "completed"},)"
+            R"( {"content": "Fix", "priority": "high", "status": "pending"}]})"
+        ));
+        transcript.addNotice("Stopped.");
+        const QString markdown{transcript.markdown("Claude")};
+        QVERIFY2(
+            markdown.startsWith("# Speed\n\n## You\n\nMake it faster\n\n> Look first\n\n## Claude\n\nReading it."),
+            qPrintable(markdown)
+        );
+        QVERIFY2(markdown.contains("- **Run ls**\n\n````\na ```b```\n````"), qPrintable(markdown));
+        QVERIFY2(markdown.contains("**Plan**\n- [x] Look\n- [ ] Fix"), qPrintable(markdown));
+        QVERIFY(markdown.endsWith("*Stopped.*\n"));
+    }
 };
 
 QTEST_MAIN(TstTranscript)

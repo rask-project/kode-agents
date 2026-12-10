@@ -129,6 +129,10 @@ public:
     Q_INVOKABLE void editQueued(qint32 index, const QString &text);
     // A queued prompt sent now (after a Stop), when no turn runs.
     Q_INVOKABLE void sendQueued(qint32 index);
+    // The conversation as Markdown (A14's export).
+    [[nodiscard]] Q_INVOKABLE QString markdown() const;
+    // Saving it failed: a notice says why.
+    Q_INVOKABLE void exportFailed(const QString &error);
     void setWatched(bool watched);
     // What its notifications are tagged with (Chats::activate() finds it again).
     [[nodiscard]] QString notificationTag() const;

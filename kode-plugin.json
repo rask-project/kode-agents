@@ -5,7 +5,7 @@
   "description": "AI agents over the Agent Client Protocol: a conversation in Kode, its files and commands answered by Kode.",
   "repository": "https://github.com/rask-project/kode-agents",
   "license": "MIT",
-  "sdk": "1.15",
+  "sdk": "1.16",
   "module": "KodePlugins.Agents",
   "icon": "sparkles",
   "service": "Service",

@@ -953,6 +953,16 @@ void Chat::turnEnded(const QJsonObject &result)
     }
 }
 
+QString Chat::markdown() const
+{
+    return m_transcript.markdown(agentName());
+}
+
+void Chat::exportFailed(const QString &error)
+{
+    m_transcript.addNotice(tr("Not exported: %1").arg(error));
+}
+
 void Chat::editQueued(qint32 index, const QString &text)
 {
     if (index < 0 || index >= m_queued.size()) {

@@ -256,6 +256,13 @@ Item {
                         shown.showFind();
                 }
             }
+            // The session shown as Markdown (A14).
+            BarButton {
+                visible: page.tabs.current >= 0
+                icon.name: "square.and.arrow.up"
+                toolTip: qsTr("Export the Conversation")
+                onClicked: (conversations.count > page.tabs.current ? conversations.itemAt(page.tabs.current) as Conversation : null)?.showExport()
+            }
             // The agents' reads and edits shown in the editor as they happen.
             BarButton {
                 icon.name: "eye"
