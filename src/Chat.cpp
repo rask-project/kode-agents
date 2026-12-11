@@ -502,24 +502,24 @@ bool Chat::takesAudio() const
     return m_connection != nullptr && m_connection->takesAudio();
 }
 
-void Chat::prepare(std::function<std::expected<Attachment, QString>()> read)
+void Chat::prepare(std::function<std::expected<QList<Attachment>, QString>()> read)
 {
     ++m_preparing;
     m_attachmentError.clear();
     emit attachmentsChanged();
     QThreadPool::globalInstance()->start([chat = QPointer<Chat>{this}, read = std::move(read)] {
-        std::expected<Attachment, QString> attachment{read()};
+        std::expected<QList<Attachment>, QString> attachments{read()};
         QMetaObject::invokeMethod(
             QCoreApplication::instance(),
-            [chat, attachment = std::move(attachment)] {
+            [chat, attachments = std::move(attachments)] {
                 if (chat.isNull()) {
                     return;
                 }
                 --chat->m_preparing;
-                if (attachment) {
-                    chat->m_attachments.append(*attachment);
+                if (attachments) {
+                    chat->m_attachments.append(*attachments);
                 } else {
-                    chat->m_attachmentError = attachment.error();
+                    chat->m_attachmentError = attachments.error();
                 }
                 emit chat->attachmentsChanged();
             },
@@ -533,8 +533,12 @@ void Chat::attachFiles(const QList<QUrl> &urls)
     const bool images{takesImages()};
     const bool audio{takesAudio()};
     for (const QUrl &url : urls) {
-        if (url.isLocalFile() && isMediaFile(url.toLocalFile())) {
-            prepare([path = url.toLocalFile(), images, audio] { return mediaAttachment(path, images, audio); });
+        if (url.isLocalFile() && isVideoFile(url.toLocalFile())) {
+            prepare([path = url.toLocalFile(), images] { return videoAttachments(path, images); });
+        } else if (url.isLocalFile() && isMediaFile(url.toLocalFile())) {
+            prepare([path = url.toLocalFile(), images, audio] {
+                return mediaAttachment(path, images, audio).transform(&Chat::one);
+            });
         } else {
             addAttachment(Attachment{.url = url, .name = url.fileName()});
         }
@@ -568,7 +572,7 @@ bool Chat::pasteMedia()
         return true;
     }
     prepare([image = qvariant_cast<QImage>(clipboard->imageData())] {
-        return imageAttachment(image, tr("Pasted image"));
+        return imageAttachment(image, tr("Pasted image")).transform(&Chat::one);
     });
     return true;
 }
@@ -633,11 +637,13 @@ void Chat::findMentions(const QString &query)
         m_mentions.clear();
         for (const QUrl &file : files) {
             const QString path{file.path()};
-            m_mentions.append(QVariantMap{
-                {u"url"_s, file},
-                {u"name"_s, file.fileName()},
-                {u"path"_s, path.startsWith(root) ? path.sliced(root.size()) : path},
-            });
+            m_mentions.append(
+                QVariantMap{
+                    {u"url"_s, file},
+                    {u"name"_s, file.fileName()},
+                    {u"path"_s, path.startsWith(root) ? path.sliced(root.size()) : path},
+                }
+            );
         }
         emit mentionsChanged();
     });

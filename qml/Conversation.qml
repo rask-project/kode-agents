@@ -1031,6 +1031,11 @@ Item {
                 onTriggered: mediaDialog.open(qsTr("Choose Images"), [qsTr("Images (*.png *.jpg *.jpeg *.gif *.webp *.heic *.tiff *.bmp)")])
             }
             MenuItem {
+                text: conversation.chat.takesImages ? qsTr("Video…") : qsTr("Video… (%1 does not take images)").arg(conversation.chat.agentName)
+                enabled: conversation.chat.takesImages
+                onTriggered: mediaDialog.open(qsTr("Choose Videos"), [qsTr("Videos (*.mov *.mp4 *.m4v)")])
+            }
+            MenuItem {
                 text: conversation.chat.takesAudio ? qsTr("Audio…") : qsTr("Audio… (%1 does not take audio)").arg(conversation.chat.agentName)
                 enabled: conversation.chat.takesAudio
                 onTriggered: mediaDialog.open(qsTr("Choose Audio Files"), [qsTr("Audio (*.wav *.mp3 *.m4a *.aac *.flac *.ogg *.aiff)")])
@@ -1116,8 +1121,8 @@ Item {
         }
     }
 
-    // Images and audio files dropped anywhere on the conversation (A8): the composer's border
-    // shows it.
+    // Images, audio files and videos (as frames) dropped anywhere on the conversation (A8): the
+    // composer's border shows it.
     DropArea {
         id: drop
 

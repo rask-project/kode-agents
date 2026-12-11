@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(kode-plugin-agents VERSION 0.1.0 LANGUAGES CXX)
+project(kode-plugin-agents VERSION 0.1.0 LANGUAGES CXX OBJCXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -73,6 +73,8 @@ kode_add_plugin(kodeplugin_agents
         src/Terminal.cpp
         src/Media.h
         src/Media.cpp
+        src/VideoFrames.h
+        src/VideoFrames.mm
         src/McpServerList.h
         src/McpServerList.cpp
         src/Chats.h
@@ -82,7 +84,9 @@ kode_add_plugin(kodeplugin_agents
 )
 # QtSvg: renders the registry's SVG icons into the PNGs the listing shows
 # (Kode embeds the library; Quick's Image reads PNG without a plugin).
-target_link_libraries(kodeplugin_agents PRIVATE agents_core Qt6::Svg)
+target_link_libraries(kodeplugin_agents PRIVATE agents_core Qt6::Svg "-framework AVFoundation" "-framework CoreMedia" "-framework CoreGraphics")
+# A video's frames (VideoFrames.mm).
+set_source_files_properties(src/VideoFrames.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 
 foreach(target agents_core kodeplugin_agents)
     target_compile_options(${target} PRIVATE -fno-exceptions -Wall -Wextra)

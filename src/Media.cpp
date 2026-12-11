@@ -1,5 +1,7 @@
 #include "Media.h"
 
+#include "VideoFrames.h"
+
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QFile>
@@ -77,7 +79,33 @@ std::expected<Attachment, QString> imageAttachment(const QImage &image, const QS
 bool isMediaFile(const QString &path)
 {
     const QString mimeType{QMimeDatabase{}.mimeTypeForFile(path).name()};
-    return mimeType.startsWith(u"image/"_s) || mimeType.startsWith(u"audio/"_s);
+    return mimeType.startsWith(u"image/"_s) || mimeType.startsWith(u"audio/"_s) || mimeType.startsWith(u"video/"_s);
+}
+
+bool isVideoFile(const QString &path)
+{
+    return QMimeDatabase{}.mimeTypeForFile(path).name().startsWith(u"video/"_s);
+}
+
+std::expected<QList<Attachment>, QString> videoAttachments(const QString &path, bool images)
+{
+    const QString name{QFileInfo{path}.fileName()};
+    if (!images) {
+        return std::unexpected{tr("The agent does not take images, which a video is sent as.")};
+    }
+    const QList<VideoFrame> frames{videoFrames(path, kVideoFrames, kImageEdge)};
+    if (frames.isEmpty()) {
+        return std::unexpected{tr("%1 is not a video Kode can read.").arg(name)};
+    }
+    QList<Attachment> attachments;
+    for (const VideoFrame &frame : frames) {
+        const auto seconds{static_cast<qint32>(frame.seconds)};
+        const QString at{u"%1:%2"_s.arg(seconds / 60).arg(seconds % 60, 2, 10, QChar{u'0'})};
+        if (auto attachment{imageAttachment(frame.image, u"%1 %2"_s.arg(name, at))}; attachment) {
+            attachments.emplace_back(*std::move(attachment));
+        }
+    }
+    return attachments;
 }
 
 std::expected<Attachment, QString> mediaAttachment(const QString &path, bool images, bool audio)
@@ -103,7 +131,7 @@ std::expected<Attachment, QString> mediaAttachment(const QString &path, bool ima
         return attachment;
     }
     if (!mimeType.startsWith(u"image/"_s)) {
-        return std::unexpected{tr("%1 is not an image or an audio file.").arg(name)};
+        return std::unexpected{tr("%1 is not an image, an audio file or a video.").arg(name)};
     }
     if (!images) {
         return std::unexpected{tr("The agent does not take images.")};

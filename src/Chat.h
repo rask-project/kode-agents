@@ -231,7 +231,8 @@ signals:
 private:
     void placeReached(const QString &path, qint32 line) const;
     // `read` on a worker, its attachment added here (unless this chat is gone by then).
-    void prepare(std::function<std::expected<Attachment, QString>()> read);
+    void prepare(std::function<std::expected<QList<Attachment>, QString>()> read);
+    [[nodiscard]] static QList<Attachment> one(Attachment attachment) { return {std::move(attachment)}; }
     void endElicitation(qint32 row, const QString &status, const QString &action);
     void connectionChanged();
     void openSession();
