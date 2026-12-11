@@ -678,14 +678,8 @@ Item {
                                         radius: 3
                                         color: unattach.hovered ? Qt.alpha(SystemColors.label, 0.14) : "transparent"
                                     }
-                                    contentItem: Item {
-                                        IconImage {
-                                            anchors.centerIn: parent
-                                            name: "xmark"
-                                            sourceSize.width: 7
-                                            sourceSize.height: 7
-                                            color: SystemColors.secondaryLabel
-                                        }
+                                    contentItem: CloseMark {
+                                        length: 7
                                     }
                                 }
                             }

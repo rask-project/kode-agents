@@ -9,6 +9,7 @@ import QtQuick.Templates as T
 import Rask.Controls
 import Rask.Dialogs
 import Rask.Platform
+import Rask.Window
 
 import KodePlugins.Agents
 
@@ -127,8 +128,8 @@ Item {
                     readonly property bool current: tab.index === page.tabs.current
                     property bool renaming: false
 
-                    width: tab.renaming ? 200 : Math.min(160, Math.max(72, tabRow.implicitWidth + 16))
-                    height: 26
+                    width: tab.renaming ? 200 : Math.min(180, Math.max(80, tabRow.implicitWidth + 12))
+                    height: tabBar.height
                     hoverEnabled: true
                     onClicked: page.tabs.current = tab.index
                     onDoubleClicked: {
@@ -136,26 +137,39 @@ Item {
                         tab.renaming = true;
                     }
 
-                    background: Rectangle {
+                    // As the Konsoll plugin's tabs: the title centered, × at the left (the current one's, else on hover)
+                    // in place of the agent's icon.
+                    background: GlassSurface {
                         radius: 7
-                        color: tab.current ? Qt.alpha(SystemColors.label, 0.12) : tab.hovered ? Qt.alpha(SystemColors.label, 0.06) : "transparent"
+                        // The current tab denser, washed with the accent, as Rask's TabStripButton.
+                        density: tab.current ? 1.3 : 1
+                        tint: SystemColors.controlAccent
+                        tintStrength: tab.current ? 0.15 : 0
+                        borderColor: tab.current ? Qt.alpha(SystemColors.controlAccent, 0.5) : Qt.alpha(SystemColors.label, tabHover.hovered ? 0.18 : 0.10)
+                    }
+
+                    // Over the × too: a handler is not blocked by the button.
+                    HoverHandler {
+                        id: tabHover
                     }
                     contentItem: Item {
                         RowLayout {
                             id: tabRow
 
                             anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 4
-                            spacing: 5
+                            anchors.leftMargin: 3
+                            anchors.rightMargin: 9
+                            spacing: 4
 
                             Item {
-                                implicitWidth: 14
-                                implicitHeight: 14
+                                implicitWidth: 20
+                                implicitHeight: 20
 
                                 AgentIcon {
-                                    anchors.fill: parent
-                                    visible: tab.chatState !== "starting"
+                                    anchors.centerIn: parent
+                                    width: 14
+                                    height: 14
+                                    visible: !closeButton.visible && tab.chatState !== "starting"
                                     url: tab.iconUrl
                                     title: tab.agentName
                                 }
@@ -163,8 +177,26 @@ Item {
                                     anchors.centerIn: parent
                                     width: 16
                                     height: 16
-                                    visible: tab.chatState === "starting"
+                                    visible: !closeButton.visible && tab.chatState === "starting"
                                     running: visible
+                                }
+                                T.AbstractButton {
+                                    id: closeButton
+
+                                    anchors.fill: parent
+                                    visible: tab.current || tabHover.hovered
+                                    hoverEnabled: true
+                                    onClicked: page.tabs.close(tab.index)
+
+                                    background: Rectangle {
+                                        radius: 5
+                                        color: closeButton.hovered ? Qt.alpha(SystemColors.label, closeButton.down ? 0.18 : 0.12) : "transparent"
+                                    }
+                                    contentItem: CloseMark {}
+
+                                    HelpTag {
+                                        text: qsTr("Close")
+                                    }
                                 }
                             }
                             Label {
@@ -172,6 +204,7 @@ Item {
                                 visible: !tab.renaming
                                 text: tab.title
                                 elide: Text.ElideRight
+                                horizontalAlignment: Text.AlignHCenter
                                 font.pixelSize: 11
                                 color: tab.current ? SystemColors.label : SystemColors.secondaryLabel
                             }
@@ -205,33 +238,6 @@ Item {
                                 Keys.onEscapePressed: {
                                     dropped = true;
                                     tab.renaming = false;
-                                }
-                            }
-                            T.AbstractButton {
-                                id: closeButton
-
-                                implicitWidth: 16
-                                implicitHeight: 16
-                                opacity: tab.hovered || tab.current ? 1 : 0
-                                hoverEnabled: true
-                                onClicked: page.tabs.close(tab.index)
-
-                                background: Rectangle {
-                                    radius: 4
-                                    color: closeButton.hovered ? Qt.alpha(SystemColors.label, 0.12) : "transparent"
-                                }
-                                contentItem: Item {
-                                    IconImage {
-                                        anchors.centerIn: parent
-                                        name: "xmark"
-                                        sourceSize.width: 8
-                                        sourceSize.height: 8
-                                        color: SystemColors.secondaryLabel
-                                    }
-                                }
-
-                                HelpTag {
-                                    text: qsTr("Close")
                                 }
                             }
                         }
@@ -591,14 +597,8 @@ Item {
                                     radius: 4
                                     color: forgetButton.hovered ? Qt.alpha(SystemColors.label, 0.12) : "transparent"
                                 }
-                                contentItem: Item {
-                                    IconImage {
-                                        anchors.centerIn: parent
-                                        name: "xmark"
-                                        sourceSize.width: 8
-                                        sourceSize.height: 8
-                                        color: SystemColors.secondaryLabel
-                                    }
+                                contentItem: CloseMark {
+                                    length: 8
                                 }
 
                                 HelpTag {
