@@ -1,7 +1,7 @@
 {
   "id": "agents",
   "name": "Agents",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "AI agents over the Agent Client Protocol: a conversation in Kode, its files and commands answered by Kode.",
   "repository": "https://github.com/rask-project/kode-agents",
   "license": "MIT",
