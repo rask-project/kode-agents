@@ -138,6 +138,15 @@ public:
     [[nodiscard]] bool labelColumn(quint64) const override { return false; }
     void setLabelColumn(quint64, bool) override {}
     void open(const QUrl &, qint32, qint32) override {}
+    // Konsoll's konsoll.run, as Kode runs it where that plugin is installed.
+    bool runCommand(const QString &command, const QUrl &target) override
+    {
+        ran = command;
+        ranOn = target;
+        return command == "konsoll.run";
+    }
+    QString ran;
+    QUrl ranOn;
     void findFiles(
         const QUrl &folder,
         const QString &query,
@@ -1077,6 +1086,20 @@ private slots:
         QVERIFY(!QFile::exists(authFile()));
     }
 
+    // In a terminal: a tab of Konsoll's where that plugin is installed (Workspace.runCommand()).
+    void signsInInKonsollsTerminal()
+    {
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.open(4);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("authenticate"));
+        chat.authenticate("login");
+        QCOMPARE(chat.state(), QString("signingIn"));
+        QCOMPARE(m_host.ran, QString("konsoll.run"));
+        QVERIFY(m_host.ranOn.toLocalFile().endsWith(".command"));
+        QVERIFY(QFile::remove(m_host.ranOn.toLocalFile()));
+    }
+
     // The script a terminal runs for a sign-in: the agent's program with the method's arguments
     // and environment, in the folder.
     void runsATerminalSignIn()
@@ -1090,6 +1113,7 @@ private slots:
             .environment = {{"STANDIN_AUTH_FILE", authFile()}, {"STANDIN_HOW", "it's a terminal"}},
             .title = "Sign in",
             .doneText = "Done",
+            .closeText = "Press Return",
         })};
         QTemporaryDir scripts;
         const QString path{scripts.filePath("sign-in.command")};

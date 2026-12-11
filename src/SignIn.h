@@ -43,8 +43,11 @@ struct TerminalCommand {
     // Shown first, and when it ends well.
     QString title;
     QString doneText;
+    // Shown after a failure, waiting for Return.
+    QString closeText;
 };
-// The .command script a terminal runs: it removes itself, then runs the command.
+// The .command script a terminal runs (Konsoll's in Kode, else Terminal): it removes itself, then
+// runs the command.
 [[nodiscard]] QString signInScript(const TerminalCommand &command);
 
 } // namespace kode::plugins::agents

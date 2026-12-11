@@ -120,6 +120,8 @@ QString signInScript(const TerminalCommand &command)
         u"status=$?"_s,
         u"echo"_s,
         u"if [ \"$status\" -eq 0 ]; then printf '%s\\n' "_s + shellQuoted(command.doneText) + u"; fi"_s,
+        // A failure stays on screen: a terminal's tab closes with its script.
+        u"if [ \"$status\" -ne 0 ]; then printf '%s' "_s + shellQuoted(command.closeText) + u"; read -r _; fi"_s,
         u"exit \"$status\""_s,
     });
     return lines.join(u'\n') + u'\n';

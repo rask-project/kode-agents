@@ -6,6 +6,7 @@
 
 #include <Kode/Sdk/JsonRpc.h>
 #include <Kode/Sdk/Process.h>
+#include <Kode/Sdk/Workspace.h>
 
 #include <QDir>
 #include <QFileInfo>
@@ -236,6 +237,7 @@ std::expected<void, QString> AgentConnection::signInInTerminal(const QString &me
         .title = tr("Sign in to %1 (%2). When it is done, go back to Kode and press Continue.")
                      .arg(m_agent.name, method.value(u"name"_s).toString()),
         .doneText = tr("Done: go back to Kode and press Continue."),
+        .closeText = tr("Press Return to close."),
     };
     if (remote) {
         command.destination =
@@ -249,6 +251,11 @@ std::expected<void, QString> AgentConnection::signInInTerminal(const QString &me
         return std::unexpected{script.errorString()};
     }
     script.close();
+    // In a tab of Konsoll's terminal, in Kode, where that plugin is installed and on.
+    if (sdk::Workspace *const workspace{sdk::Workspace::shared()};
+        workspace != nullptr && workspace->runCommand(u"konsoll.run"_s, QUrl::fromLocalFile(script.fileName()))) {
+        return {};
+    }
     if (!QProcess::startDetached(u"/usr/bin/open"_s, {u"-a"_s, u"Terminal"_s, script.fileName()})) {
         QFile::remove(script.fileName());
         return std::unexpected{tr("Terminal did not open.")};

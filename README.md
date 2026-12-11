@@ -48,7 +48,9 @@ else the plugin's title), each agent's instructions (Settings) sent as its
 `systemPrompt`.
 
 Stage A6: signing in — an agent's terminal sign-in (Claude's
-subscription or Console login) run in Terminal with the agent's own command,
+subscription or Console login) run with the agent's own command in a tab of
+the Konsoll plugin's terminal when it is installed (SDK 1.18's
+`Workspace.runCommand()`), else in Terminal,
 here or over ssh on the folder's host, Continue once it is done; its state and
 account in the agent's screen (`auth/status`, `auth/status_update`), Sign Out
 there (`logout`, confirmed).

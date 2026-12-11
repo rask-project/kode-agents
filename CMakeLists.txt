@@ -11,7 +11,7 @@ qt_standard_project_setup(REQUIRES 6.12)
 
 # Kode's SDK: KodeSdk_DIR its release's lib/cmake/KodeSdk (tools/fetch-sdk.sh),
 # or a Kode build's sdk/.
-find_package(KodeSdk 1.3 REQUIRED)
+find_package(KodeSdk 1.18 REQUIRED)
 
 # What the tests reach without Kode: the registry's JSON.
 add_library(agents_core STATIC

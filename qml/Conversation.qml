@@ -208,7 +208,7 @@ Item {
                 delegate: Button {
                     required property var modelData
 
-                    text: modelData.terminal ? qsTr("%1 in Terminal…").arg(modelData.name) : modelData.name
+                    text: modelData.terminal ? qsTr("%1 in a Terminal…").arg(modelData.name) : modelData.name
                     onClicked: conversation.chat.authenticate(modelData.id)
 
                     HelpTag {
@@ -229,7 +229,7 @@ Item {
                 wrapMode: Text.Wrap
                 font.pixelSize: 11
                 color: SystemColors.secondaryLabel
-                text: qsTr("Sign in in Terminal, then press Continue.")
+                text: qsTr("Sign in in the terminal, then press Continue.")
             }
             Button {
                 text: qsTr("Cancel")

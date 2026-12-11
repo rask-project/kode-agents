@@ -204,6 +204,7 @@ private slots:
             .environment = {},
             .title = "Sign in",
             .doneText = "Done",
+            .closeText = "Press Return",
         })};
         const QString expected{R"(ssh -t -o ControlMaster=no -o 'ControlPath=~/.ssh/kode/%C' -p 2222 -- me@box )"
                                R"('cd /home/me/project && exec "$SHELL" -lic '\''npx agent --login'\''')"};
