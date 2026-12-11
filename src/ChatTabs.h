@@ -124,6 +124,7 @@ signals:
 
 private:
     void add(const AgentConfig &agent, const Chat::Past &past);
+    void askFocus();
     AgentConnection &connectionFor(const AgentConfig &agent);
     void sessionDeleted(const QString &agent, const QString &id);
     void browsed(AgentConnection &connection, quint64 held);

@@ -102,8 +102,15 @@ void ChatTabs::ask()
     } else if (chat == nullptr) {
         m_asked = std::move(selection);
     }
-    m_focusAsked = true;
-    emit focusAskedChanged();
+    askFocus();
+}
+
+void ChatTabs::askFocus()
+{
+    if (!m_focusAsked) {
+        m_focusAsked = true;
+        emit focusAskedChanged();
+    }
 }
 
 void ChatTabs::focusTaken()
@@ -342,6 +349,7 @@ void ChatTabs::load(const QString &id)
     const auto open{std::ranges::find_if(m_tabs, [&id](const auto &chat) { return chat->sessionId() == id; })};
     if (open != m_tabs.end()) {
         setCurrent(static_cast<qint32>(std::distance(m_tabs.begin(), open)));
+        askFocus();
         stopBrowsing();
         return;
     }
@@ -486,6 +494,7 @@ void ChatTabs::add(const AgentConfig &agent, const Chat::Past &past)
     m_tabs.emplace_back(std::move(chat));
     endInsertRows();
     setCurrent(row);
+    askFocus();
 }
 
 AgentConnection &ChatTabs::connectionFor(const AgentConfig &agent)

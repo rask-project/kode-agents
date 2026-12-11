@@ -817,10 +817,9 @@ Item {
                         id: attachButton
 
                         Layout.alignment: Qt.AlignBottom
-                        implicitWidth: 22
-                        implicitHeight: 22
+                        implicitWidth: 26
+                        implicitHeight: 26
                         hoverEnabled: true
-                        enabled: Workspace.activeDocument !== null
                         onClicked: attachMenu.active = true
 
                         background: Rectangle {
@@ -831,9 +830,9 @@ Item {
                             IconImage {
                                 anchors.centerIn: parent
                                 name: "paperclip"
-                                sourceSize.width: 13
-                                sourceSize.height: 13
-                                color: attachButton.enabled ? SystemColors.secondaryLabel : SystemColors.tertiaryLabel
+                                sourceSize.width: 15
+                                sourceSize.height: 15
+                                color: SystemColors.label
                             }
                         }
 
@@ -859,8 +858,8 @@ Item {
                                 // An icon for the categories the ACP names; the rest say their name.
                                 readonly property string symbol: conversation.symbolOfCategory(modelData.category)
 
-                                width: Math.min(optionRow.implicitWidth + 12, 180)
-                                implicitHeight: 22
+                                width: Math.min(optionRow.implicitWidth + 14, 220)
+                                implicitHeight: 26
                                 hoverEnabled: true
                                 onClicked: {
                                     optionMenu.option = optionButton.modelData;
@@ -877,26 +876,26 @@ Item {
 
                                         anchors.centerIn: parent
                                         width: Math.min(implicitWidth, parent.width)
-                                        spacing: 3
+                                        spacing: 4
 
                                         IconImage {
                                             visible: optionButton.symbol !== ""
                                             name: optionButton.symbol
-                                            sourceSize.width: 11
-                                            sourceSize.height: 11
+                                            sourceSize.width: 13
+                                            sourceSize.height: 13
                                             color: SystemColors.secondaryLabel
                                         }
                                         Label {
                                             Layout.fillWidth: true
                                             text: optionButton.symbol !== "" ? optionButton.modelData.currentName : qsTr("%1: %2").arg(optionButton.modelData.name).arg(optionButton.modelData.currentName)
                                             elide: Text.ElideRight
-                                            font.pixelSize: 11
+                                            font.pixelSize: 13
                                             color: SystemColors.secondaryLabel
                                         }
                                         IconImage {
                                             name: "chevron.up.chevron.down"
-                                            sourceSize.width: 8
-                                            sourceSize.height: 8
+                                            sourceSize.width: 10
+                                            sourceSize.height: 10
                                             color: SystemColors.secondaryLabel
                                         }
                                     }
@@ -908,7 +907,7 @@ Item {
                             }
                         }
                         Label {
-                            height: 22
+                            height: 26
                             leftPadding: 4
                             verticalAlignment: Text.AlignVCenter
                             visible: text !== ""
@@ -928,8 +927,8 @@ Item {
                         readonly property bool stopping: conversation.chat.state === "busy" && prompt.text.trim() === ""
 
                         Layout.alignment: Qt.AlignBottom
-                        implicitWidth: 22
-                        implicitHeight: 22
+                        implicitWidth: 26
+                        implicitHeight: 26
                         enabled: stopping || ((conversation.chat.state === "ready" || conversation.chat.state === "busy") && prompt.text.trim() !== "" && conversation.chat.preparing === 0)
                         onClicked: sendButton.stopping ? conversation.chat.cancel() : conversation.send()
 
@@ -942,8 +941,8 @@ Item {
                             IconImage {
                                 anchors.centerIn: parent
                                 name: sendButton.stopping ? "stop.fill" : "arrow.up"
-                                sourceSize.width: sendButton.stopping ? 9 : 11
-                                sourceSize.height: sendButton.stopping ? 9 : 11
+                                sourceSize.width: sendButton.stopping ? 10 : 13
+                                sourceSize.height: sendButton.stopping ? 10 : 13
                                 color: sendButton.enabled ? "white" : SystemColors.secondaryLabel
                             }
                         }
@@ -1011,16 +1010,18 @@ Item {
             onClosed: Qt.callLater(() => attachMenu.active = false)
 
             MenuItem {
-                text: qsTr("Document “%1”").arg(Workspace.activeDocument?.name ?? "")
+                text: Workspace.activeDocument ? qsTr("Document “%1”").arg(Workspace.activeDocument.name) : qsTr("Document")
+                enabled: Workspace.activeDocument !== null
                 onTriggered: conversation.chat.attach("document")
             }
             MenuItem {
                 text: qsTr("Selection")
-                enabled: contextMenu.view !== null && contextMenu.view.selectionEnd > contextMenu.view.selectionStart
+                enabled: Workspace.activeDocument !== null && contextMenu.view !== null && contextMenu.view.selectionEnd > contextMenu.view.selectionStart
                 onTriggered: conversation.chat.attach("selection")
             }
             MenuItem {
                 text: qsTr("Problems")
+                enabled: Workspace.activeDocument !== null
                 onTriggered: conversation.chat.attach("problems")
             }
             MenuSeparator {}
