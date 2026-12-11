@@ -80,7 +80,7 @@ ColumnLayout {
 
         FormRow {
             label: qsTr("Review the agents' edits")
-            detail: qsTr("A change waits in the Agent page until you accept it; Review shows it in the diff view.")
+            detail: qsTr("A change waits in the Agent page until you accept it; Review shows it in the diff view. Not in a mode that writes without asking (YOLO).")
             showSeparator: false
 
             Switch {

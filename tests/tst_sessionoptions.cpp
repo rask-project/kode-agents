@@ -233,6 +233,23 @@ private slots:
         QCOMPARE(withValue(options, "model", "a").constFirst().toMap().value("currentName").toString(), QString("A"));
     }
 
+    void writesWithoutAskingInYolo()
+    {
+        const QVariantMap modes{optionFromModes(QJsonDocument::fromJson(R"({"currentModeId": "default",
+            "availableModes": [{"id": "default", "name": "Default"}, {"id": "yolo", "name": "YOLO"}]})")
+                                                    .object())};
+        const QVariantList options{modes};
+        QVERIFY(!writesWithoutAsking(options));
+        QVERIFY(writesWithoutAsking(withValue(options, modesOption, "yolo")));
+        QVERIFY(!writesWithoutAsking({}));
+        // Claude Code's mode as a config option of the mode category.
+        const QVariantList config(configOptionsFrom(QJsonDocument::fromJson(R"([
+            {"id": "mode", "name": "Mode", "type": "select", "category": "mode", "currentValue": "acceptEdits",
+             "options": [{"value": "default", "name": "Default"}, {"value": "acceptEdits", "name": "Accept"}]}])")
+                                                        .array()));
+        QVERIFY(writesWithoutAsking(config));
+    }
+
     void completesCommands()
     {
         const QVariantList commands(commandsFrom(QJsonDocument::fromJson(R"([

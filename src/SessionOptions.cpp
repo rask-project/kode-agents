@@ -122,6 +122,17 @@ bool hasCategory(const QVariantList &options, const QString &category)
     });
 }
 
+bool writesWithoutAsking(const QVariantList &options)
+{
+    static const QStringList modes{
+        u"yolo"_s, u"auto-edit"_s, u"autoEdit"_s, u"acceptEdits"_s, u"bypassPermissions"_s, u"full-access"_s,
+    };
+    const auto mode{std::ranges::find_if(options, [](const QVariant &option) {
+        return option.toMap().value(u"category"_s).toString() == u"mode"_s;
+    })};
+    return mode != options.end() && modes.contains(mode->toMap().value(u"currentValue"_s).toString());
+}
+
 QVariantList commandsFrom(const QJsonArray &commands)
 {
     QVariantList list;

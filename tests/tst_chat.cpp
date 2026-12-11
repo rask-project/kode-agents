@@ -658,6 +658,15 @@ private slots:
         QCOMPARE(transcript.items().at(rowOf(transcript, "edit")).status, QString("accepted"));
         QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("write: ok"));
 
+        // Reviewed, but the session's mode writes without asking (yolo): written at once.
+        QSettings{}.setValue("plugins/agents/settings/reviewEdits", true);
+        chat.setOption(modesOption, "yolo");
+        QTRY_COMPARE(chat.options().at(0).toMap().value("currentValue").toString(), QString("yolo"));
+        chat.send("write " + file + " yolo");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "edit")).status, QString("accepted"));
+        QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("write: ok"));
+
         chat.send("terminal");
         QTRY_COMPARE(chat.state(), QString("ready"));
         QCOMPARE(transcript.items().at(rowOf(transcript, "agent")).text, QString("exit 0: one\ntwo\n"));

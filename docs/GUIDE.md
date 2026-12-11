@@ -134,6 +134,10 @@ each change, **Accept All**, **Reject All**, then **Done**. The changes you
 accepted are written (into the open document as one undo step, else to the
 file), and the agent is told which ones you left out.
 
+A mode that lets the agent write without asking (Qwen Code's and Gemini
+CLI's YOLO or auto-edit, Claude Code's Accept Edits or Bypass Permissions,
+Codex's Full Access) skips the review: its writes are made at once.
+
 ### Undo Turn
 
 Under a turn's line, **Undo Turn** puts back every file that turn changed,

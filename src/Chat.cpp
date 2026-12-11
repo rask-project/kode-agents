@@ -828,6 +828,8 @@ void Chat::setOption(const QString &id, const QString &value)
 {
     sdk::JsonRpc *const connection{rpc()};
     if (connection == nullptr || m_sessionId.isEmpty()) {
+        // Said aloud: a mode chosen while the agent is not connected would otherwise be lost.
+        m_transcript.addNotice(tr("The agent is not connected; the setting was not changed."));
         return;
     }
     if (id == QString::fromLatin1(modesOption)) {
@@ -1152,7 +1154,8 @@ void Chat::writeFile(const QVariant &id, const QJsonObject &params)
         const QString after{write.after};
         sdk::Diff::lines(before, after, this, [this, path, write](const QList<sdk::LineChange> &changes) {
             const QList<LineRun> runs{runsOf(changes)};
-            const bool asks{QSettings{}.value(reviewEditsKey, true).toBool()};
+            // Asked only when the session's mode would ask: yolo means no question.
+            const bool asks{QSettings{}.value(reviewEditsKey, true).toBool() && !writesWithoutAsking(m_options)};
             m_transcript.addEdit(write.requestId, path, changeSummary(runs), asks);
             if (!asks) {
                 this->write(write);

@@ -21,6 +21,10 @@ inline constexpr auto modesOption = "_kode.modes";
 // `options` with `id`'s value set to `value` (its currentName too).
 [[nodiscard]] QVariantList withValue(QVariantList options, const QString &id, const QString &value);
 [[nodiscard]] bool hasCategory(const QVariantList &options, const QString &category);
+// Whether the session's mode (its option of the mode category) lets the agent write without asking:
+// Qwen Code's and Gemini CLI's yolo and auto-edit, Claude Code's acceptEdits and bypassPermissions,
+// Codex's full-access. Its writes are then made, not held for review.
+[[nodiscard]] bool writesWithoutAsking(const QVariantList &options);
 
 // available_commands_update's commands: each {name, description, hint}.
 [[nodiscard]] QVariantList commandsFrom(const QJsonArray &commands);

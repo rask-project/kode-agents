@@ -710,7 +710,8 @@ int main(int argc, char *argv[])
                            {"availableModes",
                             QJsonArray{
                                 QJsonObject{{"id", "ask"}, {"name", "Ask"}},
-                                QJsonObject{{"id", "code"}, {"name", "Code"}}
+                                QJsonObject{{"id", "code"}, {"name", "Code"}},
+                                QJsonObject{{"id", "yolo"}, {"name", "YOLO"}}
                             }}
                        }},
                   }}}
