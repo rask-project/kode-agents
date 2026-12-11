@@ -148,6 +148,13 @@ Item {
         prompt.clear();
     }
 
+    // A sent prompt back into the composer, to edit and send again.
+    function editSent(text: string) {
+        prompt.text = text;
+        prompt.forceActiveFocus();
+        prompt.selectAll();
+    }
+
     // Find (A14, the page's magnifying glass): in the conversation, its matches marked; the row
     // shown opened and scrolled to. No shortcut: ⌘F stays the editor's.
     property bool finding: false
@@ -1197,9 +1204,15 @@ Item {
                 id: userView
 
                 Rectangle {
+                    id: userBubble
+
                     implicitHeight: userColumn.implicitHeight + 12
                     radius: 8
                     color: Qt.alpha(SystemColors.controlAccent, 0.18)
+
+                    HoverHandler {
+                        id: userHover
+                    }
 
                     Column {
                         id: userColumn
@@ -1247,6 +1260,37 @@ Item {
                             wrapMode: Text.Wrap
                             font.pixelSize: 10
                             color: SystemColors.secondaryLabel
+                        }
+                    }
+
+                    // The prompt back into the composer, to edit and send again; after the
+                    // column, whose text view would take the click.
+                    T.AbstractButton {
+                        id: editPromptButton
+
+                        visible: userHover.hovered && !row.nested
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 4
+                        implicitWidth: 18
+                        implicitHeight: 18
+                        hoverEnabled: true
+                        onClicked: conversation.editSent(row.text)
+
+                        background: Rectangle {
+                            radius: 4
+                            color: Qt.alpha(SystemColors.label, editPromptButton.hovered ? 0.14 : 0.07)
+                        }
+                        contentItem: IconImage {
+                            anchors.centerIn: parent
+                            name: "square.and.pencil"
+                            sourceSize.width: 11
+                            sourceSize.height: 11
+                            color: SystemColors.secondaryLabel
+                        }
+
+                        HelpTag {
+                            text: qsTr("Edit and send again")
                         }
                     }
                 }
