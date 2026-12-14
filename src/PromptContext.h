@@ -14,14 +14,16 @@ namespace kode::plugins::agents
 // Something of the editor's sent along with a prompt, read when attached.
 struct Attachment {
     // InView: the document in view, always a link (the agent reads it if it needs it). Image,
-    // Audio: a file or a pasted image, its bytes in the prompt (A8).
+    // Audio: a file or a pasted image, its bytes in the prompt (A8). Video: a link to the file, as
+    // a terminal agent is given it (no ACP block takes video), its frames as images beside it.
     enum class Kind : quint8 {
         Document,
         Selection,
         Problems,
         InView,
         Image,
-        Audio
+        Audio,
+        Video
     };
 
     QUrl url;
@@ -36,6 +38,10 @@ struct Attachment {
     // A selection's lines, 1-based.
     qint64 firstLine{0};
     qint64 lastLine{0};
+    // A video and its frames (images): the video's file name, and their group (one per video
+    // attached); a group is one chip in the composer.
+    QString video;
+    QString group;
     Kind kind{Kind::Document};
 };
 

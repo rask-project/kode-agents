@@ -54,6 +54,7 @@ kode_add_plugin(kodeplugin_agents
         qml/CloseMark.qml
         qml/Conversation.qml
         qml/ElicitationCard.qml
+        qml/FrameStack.qml
         qml/McpServersPage.qml
         qml/Service.qml
         qml/SettingsPage.qml

@@ -8,6 +8,8 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QMimeDatabase>
+#include <QUrl>
+#include <QUuid>
 
 using namespace Qt::StringLiterals;
 
@@ -87,24 +89,38 @@ bool isVideoFile(const QString &path)
     return QMimeDatabase{}.mimeTypeForFile(path).name().startsWith(u"video/"_s);
 }
 
-std::expected<QList<Attachment>, QString> videoAttachments(const QString &path, bool images)
+QList<Attachment> videoAttachments(const QString &path, qint32 frames, bool copied)
 {
     const QString name{QFileInfo{path}.fileName()};
-    if (!images) {
-        return std::unexpected{tr("The agent does not take images, which a video is sent as.")};
-    }
-    const QList<VideoFrame> frames{videoFrames(path, kVideoFrames, kImageEdge)};
-    if (frames.isEmpty()) {
-        return std::unexpected{tr("%1 is not a video Kode can read.").arg(name)};
-    }
+    const QUrl url{QUrl::fromLocalFile(path)};
+    const QString group{QUuid::createUuid().toString(QUuid::WithoutBraces)};
     QList<Attachment> attachments;
-    for (const VideoFrame &frame : frames) {
+    const QList<VideoFrame> taken{
+        frames > 0 ? videoFrames(path, frames, kFrameSeconds, kFrameEdge) : QList<VideoFrame>{}
+    };
+    for (const VideoFrame &frame : taken) {
         const auto seconds{static_cast<qint32>(frame.seconds)};
         const QString at{u"%1:%2"_s.arg(seconds / 60).arg(seconds % 60, 2, 10, QChar{u'0'})};
         if (auto attachment{imageAttachment(frame.image, u"%1 %2"_s.arg(name, at))}; attachment) {
+            attachment->url = url;
+            attachment->video = name;
+            attachment->group = group;
             attachments.emplace_back(*std::move(attachment));
         }
     }
+    // The file itself, as a terminal agent is given it.
+    Attachment link{
+        .url = url,
+        .name = name,
+        .mimeType = QMimeDatabase{}.mimeTypeForFile(path).name(),
+        .video = name,
+        .group = group,
+        .kind = Attachment::Kind::Video,
+    };
+    if (QFile file{path}; copied && file.size() <= kVideoCopyBytes && file.open(QIODevice::ReadOnly)) {
+        link.data = file.readAll();
+    }
+    attachments.emplace_back(std::move(link));
     return attachments;
 }
 

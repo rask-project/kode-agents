@@ -4,6 +4,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 namespace kode::plugins::agents
@@ -57,7 +58,7 @@ qreal durationOf(AVURLAsset *asset)
 
 } // namespace
 
-QList<VideoFrame> videoFrames(const QString &path, qint32 count, qint32 edge)
+QList<VideoFrame> videoFrames(const QString &path, qint32 count, qreal every, qint32 edge)
 {
     QList<VideoFrame> frames;
     @autoreleasepool {
@@ -71,7 +72,7 @@ QList<VideoFrame> videoFrames(const QString &path, qint32 count, qint32 edge)
         generator.maximumSize = CGSizeMake(edge, edge);
         generator.requestedTimeToleranceBefore = kCMTimeZero;
         generator.requestedTimeToleranceAfter = kCMTimeZero;
-        const qint32 taken{std::clamp(static_cast<qint32>(duration), 1, count)};
+        const qint32 taken{std::clamp(static_cast<qint32>(std::ceil(duration / every)), 1, std::max(count, 1))};
         for (qint32 i{0}; i < taken; ++i) {
             // The middle of each of `taken` equal spans.
             const qreal seconds{duration * (i + 0.5) / taken};

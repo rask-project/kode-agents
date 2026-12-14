@@ -443,7 +443,9 @@ private slots:
         QCOMPARE(chat.preparing(), 2);
         QTRY_COMPARE(chat.preparing(), 0);
         QCOMPARE(chat.attachmentIcons().count("photo"), 2);
-        QCOMPARE(chat.attachmentThumbnails().count(QString{}), chat.attachmentThumbnails().size() - 2);
+        // Each image its own stack, of one.
+        const QVariantList stacks = chat.attachmentStacks();
+        QCOMPARE(std::ranges::count_if(stacks, [](const QVariant &stack) { return stack.toMap()["count"] == 1; }), 2);
         chat.attachFiles({QUrl::fromLocalFile(audio.fileName())});
         QTRY_COMPARE(chat.attachmentError(), QString("The agent does not take audio."));
 
@@ -457,6 +459,44 @@ private slots:
         );
         QCOMPARE(transcript.items().at(rowOf(transcript, "user")).entries.size(), 2);
         QCOMPARE(chat.attachmentIcons().count("photo"), 0);
+        tabs.close(0);
+    }
+
+    void sendsAVideosFrames()
+    {
+        ChatTabs tabs{QUrl::fromLocalFile(m_folder.path())};
+        tabs.open(0);
+        Chat &chat{*tabs.currentChat()};
+        QTRY_COMPARE(chat.state(), QString("ready"));
+
+        // 12 seconds: a frame each 2, with the file one chip; its stack shows 5 of them.
+        const QUrl clip{QUrl::fromLocalFile(CLIP)};
+        chat.attachFiles({clip});
+        QTRY_COMPARE(chat.preparing(), 0);
+        QCOMPARE(chat.attachments(), QStringList{"clip.mov, 6 frames"});
+        const QVariantMap stack{chat.attachmentStacks().constFirst().toMap()};
+        QCOMPARE(stack["count"].toInt(), 6);
+        QCOMPARE(stack["thumbnails"].toStringList().size(), 5);
+        chat.removeAttachment(0);
+        QVERIFY(chat.attachments().isEmpty());
+
+        // At most the setting's frames.
+        QSettings{}.setValue(videoFramesKey, 3);
+        chat.attachFiles({clip});
+        QTRY_COMPARE(chat.preparing(), 0);
+        QSettings{}.remove(videoFramesKey);
+        QCOMPARE(chat.attachments(), QStringList{"clip.mov, 3 frames"});
+        chat.send("media");
+        QTRY_COMPARE(chat.state(), QString("ready"));
+        const Transcript &transcript{*chat.transcript()};
+        // The frames, and the file as a link (as a terminal agent is given it).
+        const QString media{transcript.items().at(rowOf(transcript, "agent")).text};
+        QCOMPARE(media.count("image image/png"), 3);
+        QVERIFY(media.endsWith("; link video/quicktime clip.mov"));
+        // In the transcript, one stack.
+        const QVariantList sent = transcript.items().at(rowOf(transcript, "user")).entries;
+        QCOMPARE(sent.size(), 1);
+        QCOMPARE(sent.constFirst().toMap()["count"].toInt(), 3);
         tabs.close(0);
     }
 

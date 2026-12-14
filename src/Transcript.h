@@ -128,8 +128,9 @@ public:
     // A session/update's `update`.
     void apply(const QJsonObject &update);
     // `attached`: what was sent along, by label.
-    // `images`: the thumbnails of the images sent along, shown under it (entries).
-    void addUser(const QString &text, const QStringList &attached = {}, const QStringList &images = {});
+    // `images`: the images sent along, shown under it (entries) as stacks: {thumbnails (at most 5),
+    // count}, a video's frames one.
+    void addUser(const QString &text, const QStringList &attached = {}, const QVariantList &images = {});
     void addNotice(const QString &text);
     // A turn's stats; `turn` its id, `undoable`: its edits can be undone (A13).
     void addStats(const QString &text, const QString &turn = {}, bool undoable = false);

@@ -80,7 +80,8 @@ class Chat : public QObject
     Q_PROPERTY(bool viewAttached READ viewAttached NOTIFY attachmentsChanged)
     // Each one's SF Symbol, and an image's thumbnail (a data: URL; empty for the rest).
     Q_PROPERTY(QStringList attachmentIcons READ attachmentIcons NOTIFY attachmentsChanged)
-    Q_PROPERTY(QStringList attachmentThumbnails READ attachmentThumbnails NOTIFY attachmentsChanged)
+    // Each chip's images as a stack: {thumbnails (at most 5, spread over them), count}.
+    Q_PROPERTY(QVariantList attachmentStacks READ attachmentStacks NOTIFY attachmentsChanged)
     // Images and audio files being read (on a worker), and why the last one was not attached.
     Q_PROPERTY(qint32 preparing READ preparing NOTIFY attachmentsChanged)
     Q_PROPERTY(QString attachmentError READ attachmentError NOTIFY attachmentsChanged)
@@ -116,7 +117,7 @@ public:
     [[nodiscard]] QStringList attachments() const;
     [[nodiscard]] bool viewAttached() const { return inView().has_value(); }
     [[nodiscard]] QStringList attachmentIcons() const;
-    [[nodiscard]] QStringList attachmentThumbnails() const;
+    [[nodiscard]] QVariantList attachmentStacks() const;
     [[nodiscard]] qint32 preparing() const noexcept { return m_preparing; }
     [[nodiscard]] QString attachmentError() const { return m_attachmentError; }
     [[nodiscard]] bool takesImages() const;
@@ -253,6 +254,12 @@ private:
     // The document in view, unless removed or attached already.
     [[nodiscard]] std::optional<Attachment> inView() const;
     [[nodiscard]] QList<Attachment> allAttachments() const;
+    // What the composer shows: an attachment each, a video's frames one (named by the video).
+    [[nodiscard]] QList<Attachment> chips() const;
+    // The folder is on a host (ssh://), where the agent runs.
+    [[nodiscard]] bool remote() const;
+    // A video's file copied to the folder's host, its link then to the copy (data: its bytes).
+    void copyToHost();
     void remember();
     // A file the agent writes, until it is made or refused.
     struct PendingWrite {

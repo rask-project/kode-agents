@@ -122,6 +122,49 @@ QJsonObject allHidden()
     return QJsonDocument::fromJson(QSettings{}.value(kHiddenKey).toString().toUtf8()).object();
 }
 
+// A video's link and frames, side by side.
+bool sameVideo(const Attachment &one, const Attachment &other)
+{
+    return !one.group.isEmpty() && one.group == other.group;
+}
+
+// The attachments as the composer shows them: one each, a video's link and frames together.
+QList<QList<Attachment>> grouped(const QList<Attachment> &attachments)
+{
+    QList<QList<Attachment>> groups;
+    for (const Attachment &attachment : attachments) {
+        if (groups.isEmpty() || !sameVideo(groups.back().back(), attachment)) {
+            groups.emplace_back();
+        }
+        groups.back().append(attachment);
+    }
+    return groups;
+}
+
+// A group's images as a stack: at most kStacked thumbnails spread over them, and how many.
+constexpr qsizetype kStacked{5};
+QVariantMap stackOf(const QList<Attachment> &group)
+{
+    QStringList images;
+    for (const Attachment &attachment : group) {
+        if (!attachment.thumbnail.isEmpty()) {
+            images.append(attachment.thumbnail);
+        }
+    }
+    QStringList shown;
+    const qsizetype count{std::min(images.size(), kStacked)};
+    for (qsizetype i{0}; i < count; ++i) {
+        shown.append(images.at(count == 1 ? 0 : i * (images.size() - 1) / (count - 1)));
+    }
+    return {{u"thumbnails"_s, shown}, {u"count"_s, static_cast<qint32>(images.size())}};
+}
+
+// How many frames a video is sent as (Settings > Agents), within bounds.
+qint32 videoFramesSetting()
+{
+    return std::clamp(QSettings{}.value(videoFramesKey, kVideoFrames).toInt(), 1, kMaxVideoFrames);
+}
+
 } // namespace
 
 QVariantList pastSessions(const QUrl &folder)
@@ -377,10 +420,10 @@ void Chat::send(const QString &text)
     if (m_state != u"ready"_s || rpc() == nullptr || text.trimmed().isEmpty() || m_preparing > 0) {
         return;
     }
-    QStringList images;
-    for (const Attachment &attachment : m_attachments) {
-        if (!attachment.thumbnail.isEmpty()) {
-            images.append(attachment.thumbnail);
+    QVariantList images;
+    for (const QList<Attachment> &group : grouped(m_attachments)) {
+        if (const QVariantMap stack{stackOf(group)}; stack.value(u"count"_s).toInt() > 0) {
+            images.append(stack);
         }
     }
     m_transcript.addUser(text, attachments(), images);
@@ -456,17 +499,33 @@ QList<Attachment> Chat::allAttachments() const
     return all;
 }
 
+QList<Attachment> Chat::chips() const
+{
+    QList<Attachment> chips;
+    for (const QList<Attachment> &group : grouped(allAttachments())) {
+        Attachment chip{group.constFirst()};
+        if (!chip.video.isEmpty()) {
+            const auto frames{std::ranges::count(group, Attachment::Kind::Image, &Attachment::kind)};
+            chip.name =
+                frames > 0 ? tr("%1, %n frames", nullptr, static_cast<qint32>(frames)).arg(chip.video) : chip.video;
+            chip.kind = frames > 0 ? Attachment::Kind::Image : Attachment::Kind::Video;
+        }
+        chips.append(std::move(chip));
+    }
+    return chips;
+}
+
 QStringList Chat::attachments() const
 {
     QStringList labels;
-    std::ranges::transform(allAttachments(), std::back_inserter(labels), attachmentLabel);
+    std::ranges::transform(chips(), std::back_inserter(labels), attachmentLabel);
     return labels;
 }
 
 QStringList Chat::attachmentIcons() const
 {
     QStringList icons;
-    std::ranges::transform(allAttachments(), std::back_inserter(icons), [](const Attachment &attachment) {
+    std::ranges::transform(chips(), std::back_inserter(icons), [](const Attachment &attachment) {
         switch (attachment.kind) {
         case Attachment::Kind::InView:
             return u"eye"_s;
@@ -476,6 +535,8 @@ QStringList Chat::attachmentIcons() const
             return u"photo"_s;
         case Attachment::Kind::Audio:
             return u"waveform"_s;
+        case Attachment::Kind::Video:
+            return u"film"_s;
         case Attachment::Kind::Document:
         case Attachment::Kind::Selection:
             break;
@@ -485,11 +546,11 @@ QStringList Chat::attachmentIcons() const
     return icons;
 }
 
-QStringList Chat::attachmentThumbnails() const
+QVariantList Chat::attachmentStacks() const
 {
-    QStringList thumbnails;
-    std::ranges::transform(allAttachments(), std::back_inserter(thumbnails), &Attachment::thumbnail);
-    return thumbnails;
+    QVariantList stacks;
+    std::ranges::transform(grouped(allAttachments()), std::back_inserter(stacks), stackOf);
+    return stacks;
 }
 
 bool Chat::takesImages() const
@@ -521,6 +582,7 @@ void Chat::prepare(std::function<std::expected<QList<Attachment>, QString>()> re
                 } else {
                     chat->m_attachmentError = attachments.error();
                 }
+                chat->copyToHost();
                 emit chat->attachmentsChanged();
             },
             Qt::QueuedConnection
@@ -534,7 +596,10 @@ void Chat::attachFiles(const QList<QUrl> &urls)
     const bool audio{takesAudio()};
     for (const QUrl &url : urls) {
         if (url.isLocalFile() && isVideoFile(url.toLocalFile())) {
-            prepare([path = url.toLocalFile(), images] { return videoAttachments(path, images); });
+            // On a host, the agent opens a copy of it there.
+            prepare([path = url.toLocalFile(), frames = images ? videoFramesSetting() : 0, copied = remote()] {
+                return std::expected<QList<Attachment>, QString>{videoAttachments(path, frames, copied)};
+            });
         } else if (url.isLocalFile() && isMediaFile(url.toLocalFile())) {
             prepare([path = url.toLocalFile(), images, audio] {
                 return mediaAttachment(path, images, audio).transform(&Chat::one);
@@ -666,11 +731,67 @@ void Chat::removeAttachment(qint32 index)
         }
         --index;
     }
-    if (index < 0 || index >= m_attachments.size()) {
+    // By chip: a video's frames go together.
+    qsizetype first{0};
+    for (qint32 chip{0}; first < m_attachments.size(); ++chip) {
+        qsizetype end{first + 1};
+        while (end < m_attachments.size() && sameVideo(m_attachments.at(end - 1), m_attachments.at(end))) {
+            ++end;
+        }
+        if (chip == index) {
+            m_attachments.remove(first, end - first);
+            emit attachmentsChanged();
+            return;
+        }
+        first = end;
+    }
+}
+
+bool Chat::remote() const
+{
+    return m_folder.scheme() == u"ssh"_s;
+}
+
+void Chat::copyToHost()
+{
+    if (!remote()) {
         return;
     }
-    m_attachments.removeAt(index);
-    emit attachmentsChanged();
+    for (qsizetype i{m_attachments.size() - 1}; i >= 0; --i) {
+        Attachment &link{m_attachments[i]};
+        if (link.kind != Attachment::Kind::Video || !link.url.isLocalFile()) {
+            continue;
+        }
+        if (link.data.isEmpty()) {
+            m_attachmentError = tr("%1 is too large to copy to %2, where the agent runs: it is not sent.")
+                                    .arg(link.name, m_folder.host());
+            m_attachments.removeAt(i);
+            continue;
+        }
+        QUrl copy{m_folder};
+        copy.setPath(u"/tmp/kode-agents/%1/%2"_s.arg(link.group, link.name));
+        const QByteArray bytes{std::exchange(link.data, {})};
+        ++m_preparing;
+        sdk::Files::write(
+            copy,
+            bytes,
+            this,
+            [this, group = link.group, copy](const std::expected<void, QString> &written) {
+                --m_preparing;
+                const auto found{std::ranges::find_if(m_attachments, [&group](const Attachment &attachment) {
+                    return attachment.group == group && attachment.kind == Attachment::Kind::Video;
+                })};
+                if (found != m_attachments.end() && written) {
+                    found->url = copy;
+                } else if (found != m_attachments.end()) {
+                    m_attachmentError = tr("%1 could not be copied to %2, where the agent runs: %3.")
+                                            .arg(found->name, m_folder.host(), written.error());
+                    m_attachments.erase(found);
+                }
+                emit attachmentsChanged();
+            }
+        );
+    }
 }
 
 void Chat::cancel()

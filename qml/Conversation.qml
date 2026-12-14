@@ -632,10 +632,12 @@ Item {
 
                             readonly property bool inView: chip.index === 0 && (conversation.chat?.viewAttached ?? false)
 
-                            readonly property string thumbnail: conversation.chat?.attachmentThumbnails[chip.index] ?? ""
+                            // Its images as a stack (a video's frames, one behind the other); none: an icon.
+                            readonly property var stack: conversation.chat?.attachmentStacks[chip.index] ?? null
+                            readonly property bool pictured: chip.stack !== null && chip.stack.count > 0
 
                             width: Math.min(chipRow.implicitWidth + 12, composerColumn.width)
-                            height: chip.thumbnail !== "" ? 40 : 20
+                            height: chip.pictured ? frames.implicitHeight + 12 : 20
                             radius: 5
                             color: Qt.alpha(SystemColors.label, 0.08)
 
@@ -652,19 +654,21 @@ Item {
                                 spacing: 4
 
                                 IconImage {
-                                    visible: chip.thumbnail === ""
+                                    visible: !chip.pictured
                                     name: conversation.chat?.attachmentIcons[chip.index] ?? "doc.text"
                                     sourceSize.width: 10
                                     sourceSize.height: 10
                                     color: SystemColors.secondaryLabel
                                 }
-                                Image {
-                                    visible: chip.thumbnail !== ""
-                                    Layout.preferredWidth: 32
-                                    Layout.preferredHeight: 32
-                                    source: chip.thumbnail
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
+                                FrameStack {
+                                    id: frames
+
+                                    visible: chip.pictured
+                                    Layout.preferredWidth: frames.implicitWidth
+                                    Layout.preferredHeight: frames.implicitHeight
+                                    thumbnails: chip.stack?.thumbnails ?? []
+                                    count: chip.stack?.count ?? 0
+                                    edge: 32
                                 }
                                 Label {
                                     Layout.fillWidth: true
@@ -1031,8 +1035,8 @@ Item {
                 onTriggered: mediaDialog.open(qsTr("Choose Images"), [qsTr("Images (*.png *.jpg *.jpeg *.gif *.webp *.heic *.tiff *.bmp)")])
             }
             MenuItem {
-                text: conversation.chat.takesImages ? qsTr("Video…") : qsTr("Video… (%1 does not take images)").arg(conversation.chat.agentName)
-                enabled: conversation.chat.takesImages
+                // A link to the file, its frames too where the agent takes images.
+                text: qsTr("Video…")
                 onTriggered: mediaDialog.open(qsTr("Choose Videos"), [qsTr("Videos (*.mov *.mp4 *.m4v)")])
             }
             MenuItem {
@@ -1237,23 +1241,45 @@ Item {
                             markedRegularExpression: findBar.regularExpression
                             markedCurrent: row.shownFound
                         }
-                        // The images it sent along.
+                        // The images it sent along: each as it is; a video's frames one behind the
+                        // other, how many on top.
                         Flow {
                             width: parent.width
                             visible: row.kind === "user" && row.entries.length > 0
-                            spacing: 4
+                            topPadding: 4
+                            spacing: 8
 
                             Repeater {
                                 model: row.kind === "user" ? row.entries : []
 
-                                delegate: Image {
-                                    required property string modelData
+                                delegate: Item {
+                                    id: sent
 
-                                    width: Math.min(implicitWidth, 120)
-                                    height: Math.min(implicitHeight, 120)
-                                    source: modelData
-                                    fillMode: Image.PreserveAspectFit
-                                    asynchronous: true
+                                    required property var modelData
+
+                                    readonly property bool stacked: sent.modelData.count > 1
+
+                                    width: sent.stacked ? sentFrames.implicitWidth : sentImage.width
+                                    height: sent.stacked ? sentFrames.implicitHeight : sentImage.height
+
+                                    Image {
+                                        id: sentImage
+
+                                        visible: !sent.stacked
+                                        width: Math.min(implicitWidth, 120)
+                                        height: Math.min(implicitHeight, 120)
+                                        source: sent.stacked ? "" : sent.modelData.thumbnails[0]
+                                        fillMode: Image.PreserveAspectFit
+                                        asynchronous: true
+                                    }
+                                    FrameStack {
+                                        id: sentFrames
+
+                                        visible: sent.stacked
+                                        thumbnails: sent.stacked ? sent.modelData.thumbnails : []
+                                        count: sent.modelData.count
+                                        edge: 96
+                                    }
                                 }
                             }
                         }

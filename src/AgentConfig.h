@@ -13,6 +13,8 @@ namespace kode::plugins::agents
 inline constexpr auto agentsKey = "plugins/agents/settings/agents";
 // Whether the agents' edits wait for the user's review (on unless turned off).
 inline constexpr auto reviewEditsKey = "plugins/agents/settings/reviewEdits";
+// How many frames a video is sent as, at most (Media.h's kVideoFrames unless changed).
+inline constexpr auto videoFramesKey = "plugins/agents/settings/videoFrames";
 
 // An agent the user configured (docs/AGENTS.md, stage A1): how Kode starts
 // it. `templateId` names the registry's entry it was filled from, empty for

@@ -1,8 +1,12 @@
 #include "ConfiguredAgents.h"
 
+#include "Media.h"
+
 #include <Kode/Sdk/Process.h>
 
 #include <QSettings>
+
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
@@ -287,6 +291,21 @@ void ConfiguredAgents::setReviewEdits(bool review)
     }
     QSettings{}.setValue(reviewEditsKey, review);
     emit reviewEditsChanged();
+}
+
+qint32 ConfiguredAgents::videoFrames() const
+{
+    return std::clamp(QSettings{}.value(videoFramesKey, kVideoFrames).toInt(), 1, kMaxVideoFrames);
+}
+
+void ConfiguredAgents::setVideoFrames(qint32 frames)
+{
+    frames = std::clamp(frames, 1, kMaxVideoFrames);
+    if (frames == videoFrames()) {
+        return;
+    }
+    QSettings{}.setValue(videoFramesKey, frames);
+    emit videoFramesChanged();
 }
 
 } // namespace kode::plugins::agents

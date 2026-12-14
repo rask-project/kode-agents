@@ -25,6 +25,8 @@ class ConfiguredAgents : public QAbstractListModel
     QML_SINGLETON
     // The agents' edits wait for the user's review in the Agent page.
     Q_PROPERTY(bool reviewEdits READ reviewEdits WRITE setReviewEdits NOTIFY reviewEditsChanged)
+    // How many frames a video is sent as, at most (1–64).
+    Q_PROPERTY(qint32 videoFrames READ videoFrames WRITE setVideoFrames NOTIFY videoFramesChanged)
     Q_PROPERTY(bool editing READ isEditing NOTIFY editingChanged)
     // The row the draft came from; -1 for a new agent.
     Q_PROPERTY(qint32 editedRow READ editedRow NOTIFY editingChanged)
@@ -100,9 +102,12 @@ public:
 
     [[nodiscard]] bool reviewEdits() const;
     void setReviewEdits(bool review);
+    [[nodiscard]] qint32 videoFrames() const;
+    void setVideoFrames(qint32 frames);
 
 signals:
     void reviewEditsChanged();
+    void videoFramesChanged();
     void editingChanged();
     void draftChanged();
     void executableStatusChanged();

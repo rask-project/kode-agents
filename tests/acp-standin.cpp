@@ -753,6 +753,11 @@ int main(int argc, char *argv[])
                 for (const auto &value : blocks) {
                     const QJsonObject block{value.toObject()};
                     const QString type{block.value("type").toString()};
+                    if (type == "resource_link" && !block.value("mimeType").toString().isEmpty()) {
+                        media.append(
+                            "link " + block.value("mimeType").toString() + " " + block.value("name").toString()
+                        );
+                    }
                     if (type == "image" || type == "audio") {
                         media.append(
                             type + " " + block.value("mimeType").toString() + " " +

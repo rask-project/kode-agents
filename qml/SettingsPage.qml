@@ -88,6 +88,17 @@ ColumnLayout {
                 onToggled: ConfiguredAgents.reviewEdits = checked
             }
         }
+        FormRow {
+            label: qsTr("Frames per video")
+            detail: qsTr("A video is sent as a link to its file and, to an agent that takes images, a frame every 2 seconds, at most this many.")
+
+            SpinBox {
+                from: 1
+                to: 64
+                value: ConfiguredAgents.videoFrames
+                onValueModified: ConfiguredAgents.videoFrames = value
+            }
+        }
     }
 
     RowLayout {

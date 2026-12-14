@@ -13,8 +13,9 @@ struct VideoFrame {
     qreal seconds{0};
 };
 
-// Up to `count` frames spread over the video at `path` (AVFoundation), each at most `edge`
-// pixels a side; none when it cannot be read. Slow: run on a worker.
-[[nodiscard]] QList<VideoFrame> videoFrames(const QString &path, qint32 count, qint32 edge);
+// A frame for each `every` seconds of the video at `path`, at most `count`, spread over it
+// (AVFoundation), each at most `edge` pixels a side; none when it cannot be read. Slow: run on a
+// worker.
+[[nodiscard]] QList<VideoFrame> videoFrames(const QString &path, qint32 count, qreal every, qint32 edge);
 
 } // namespace kode::plugins::agents
