@@ -1,4 +1,5 @@
 #include "Elicitation.h"
+#include "McpAuth.h"
 #include "McpServers.h"
 #include "SessionList.h"
 #include "SessionOptions.h"
@@ -191,6 +192,84 @@ private slots:
         QCOMPARE(codex.leftOut, (QStringList{"web", "stream"}));
         // A secret header kept out of the setting.
         QVERIFY(!mcpServersToJson(servers).contains("Bearer"));
+    }
+
+    void givesTheSignInAsAHeader()
+    {
+        const McpToken token{.accessToken = "abc", .refreshToken = "r", .tokenEndpoint = "https://a/token"};
+        const QList<McpServer> servers{
+            McpServer{.name = "jira", .type = "http", .url = "https://example.com/mcp"},
+            McpServer{
+                .name = "own",
+                .type = "http",
+                .url = "https://example.com/own",
+                .headers = {{.name = "authorization", .value = "Bearer mine"}},
+            },
+        };
+        const auto secret{[&token](const QString &key) {
+            return key == "mcp/jira/oauth" || key == "mcp/own/oauth" ? tokenToJson(token) : QString{};
+        }};
+        const SessionServers given{sessionServers(servers, "Qwen Code", true, false, secret)};
+        const QJsonArray jira(given.servers.at(0)["headers"].toArray());
+        QCOMPARE(jira.size(), 1);
+        QCOMPARE(jira[0]["name"].toString(), QString("Authorization"));
+        QCOMPARE(jira[0]["value"].toString(), QString("Bearer abc"));
+        // The user's own Authorization wins.
+        QCOMPARE(given.servers.at(1)["headers"].toArray().size(), 1);
+        QCOMPARE(given.servers.at(1)["headers"][0]["value"].toString(), QString("Bearer mine"));
+    }
+
+    void readsOAuth()
+    {
+        QCOMPARE(
+            authenticateParameter(
+                R"(Bearer resource_metadata="https://h/.well-known/oauth-protected-resource/v2/mcp", scope=read)",
+                "resource_metadata"
+            ),
+            QString("https://h/.well-known/oauth-protected-resource/v2/mcp")
+        );
+        QCOMPARE(authenticateParameter(R"(Bearer error="x", scope=read)", "scope"), QString("read"));
+        QVERIFY(authenticateParameter("Bearer", "scope").isEmpty());
+        QCOMPARE(
+            protectedResourceUrls(QUrl{"https://mcp.example.com/v2/mcp"}),
+            (QList<QUrl>{
+                QUrl{"https://mcp.example.com/.well-known/oauth-protected-resource/v2/mcp"},
+                QUrl{"https://mcp.example.com/.well-known/oauth-protected-resource"},
+            })
+        );
+        QCOMPARE(
+            authorizationServerUrls(QUrl{"https://auth.example.com/tenant"}),
+            (QList<QUrl>{
+                QUrl{"https://auth.example.com/.well-known/oauth-authorization-server/tenant"},
+                QUrl{"https://auth.example.com/.well-known/openid-configuration/tenant"},
+                QUrl{"https://auth.example.com/tenant/.well-known/openid-configuration"},
+            })
+        );
+        QCOMPARE(authorizationServerUrls(QUrl{"https://auth.example.com"}).size(), 2);
+        // RFC 7636's example.
+        QCOMPARE(
+            pkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            QByteArray("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+        );
+        QCOMPARE(randomToken().size(), 43);
+        QVERIFY(randomToken() != randomToken());
+        QCOMPARE(formBody({{"a", "x y"}, {"b", ""}, {"c", "1&2"}}), QByteArray("a=x%20y&c=1%262"));
+        QCOMPARE(
+            withQuery(QUrl{"https://a/authorize"}, {{"redirect_uri", "http://127.0.0.1:5/callback"}})
+                .toString(QUrl::FullyEncoded),
+            QString("https://a/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A5%2Fcallback")
+        );
+
+        const McpToken base{.refreshToken = "old", .tokenEndpoint = "https://a/token", .clientId = "c"};
+        const std::optional<McpToken> token{tokenFromAnswer(R"({"access_token":"t","expires_in":3600})", base, 1000)};
+        QVERIFY(token.has_value());
+        QCOMPARE(token->refreshToken, QString("old"));
+        QCOMPARE(token->expiresAt, 1000 + (3600 * 1000));
+        QVERIFY(!tokenFromAnswer(R"({"error":"invalid_grant"})", base, 0));
+        QCOMPARE(tokenToJson(*tokenFromJson(tokenToJson(*token))), tokenToJson(*token));
+        QVERIFY(!needsRefresh(*token, 1000));
+        QVERIFY(needsRefresh(*token, 3600 * 1000));
+        QVERIFY(!needsRefresh(McpToken{.accessToken = "t", .expiresAt = 1}, 2));
     }
 
     void signsInOnAHost()

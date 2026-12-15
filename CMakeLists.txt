@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Qml Quick Svg Test)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Network Qml Quick Svg Test)
 qt_standard_project_setup(REQUIRES 6.12)
 
 # Kode's SDK: KodeSdk_DIR its release's lib/cmake/KodeSdk (tools/fetch-sdk.sh),
@@ -22,6 +22,8 @@ add_library(agents_core STATIC
     src/ClientFiles.cpp
     src/Elicitation.h
     src/Elicitation.cpp
+    src/McpAuth.h
+    src/McpAuth.cpp
     src/McpServers.h
     src/McpServers.cpp
     src/PromptContext.h
@@ -78,6 +80,10 @@ kode_add_plugin(kodeplugin_agents
         src/VideoFrames.mm
         src/McpServerList.h
         src/McpServerList.cpp
+        src/McpSignIn.h
+        src/McpSignIn.cpp
+        src/McpTokens.h
+        src/McpTokens.cpp
         src/Chats.h
         src/Chats.cpp
         src/ConfiguredAgents.h
@@ -85,7 +91,7 @@ kode_add_plugin(kodeplugin_agents
 )
 # QtSvg: renders the registry's SVG icons into the PNGs the listing shows
 # (Kode embeds the library; Quick's Image reads PNG without a plugin).
-target_link_libraries(kodeplugin_agents PRIVATE agents_core Qt6::Svg "-framework AVFoundation" "-framework CoreMedia" "-framework CoreGraphics")
+target_link_libraries(kodeplugin_agents PRIVATE agents_core Qt6::Network Qt6::Svg "-framework AVFoundation" "-framework CoreMedia" "-framework CoreGraphics")
 # A video's frames (VideoFrames.mm).
 set_source_files_properties(src/VideoFrames.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 

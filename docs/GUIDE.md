@@ -191,6 +191,11 @@ the session back.
 agents' sessions: a command (stdio) or a URL (http, sse) with headers, a
 secret one kept in the Keychain; for every agent or some.
 
+A server that asks for a sign-in (OAuth, as Atlassian's Jira and
+Confluence): save it, then **Sign In…** opens the browser. Kode signs in once
+and gives the sign-in to every agent, on a host too, renewing it before each
+new session.
+
 ## On a host
 
 In an `ssh://` folder the agent runs on the host: Kode finds its program

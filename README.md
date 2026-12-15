@@ -152,7 +152,10 @@ publishes the zip and its SHA-256 on a GitHub Release.
   turn's line from the ACP's JSON (pure).
 - `src/PromptContext`: a prompt's blocks with what is attached (pure).
 - `src/McpServers`: the MCP servers as kept and as a session takes them
-  (pure); `src/McpServerList`: Settings' list and draft.
+  (pure); `src/McpServerList`: Settings' list and draft, and a server's
+  sign-in; `src/McpAuth`: OAuth's pieces (pure: metadata URLs, PKCE, the
+  token kept); `src/McpSignIn`: one sign-in in the browser;
+  `src/McpTokens`: the sign-ins renewed before a session.
 - `src/Media`: an image or audio file read for a prompt, a large image scaled
   down (QtGui).
 - `src/Elicitation`: an agent's form — its schema's fields and the answer

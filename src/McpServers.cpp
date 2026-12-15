@@ -1,6 +1,7 @@
 #include "McpServers.h"
 
 #include "AgentConfig.h"
+#include "McpAuth.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -83,9 +84,15 @@ QJsonObject stdioServer(const McpServer &server)
 QJsonObject urlServer(const McpServer &server, const std::function<QString(const QString &)> &secret)
 {
     QJsonArray headers;
+    bool authorized{false};
     for (const McpServer::Header &header : server.headers) {
         const QString value{header.secret ? secret(secretKey(server.name, header.name)) : header.value};
         headers.append(QJsonObject{{u"name"_s, header.name}, {u"value"_s, value}});
+        authorized = authorized || header.name.compare(u"Authorization"_s, Qt::CaseInsensitive) == 0;
+    }
+    // Kode's sign-in, unless the user gave one.
+    if (const std::optional<McpToken> token{tokenFromJson(secret(oauthKey(server.name)))}; token && !authorized) {
+        headers.append(QJsonObject{{u"name"_s, u"Authorization"_s}, {u"value"_s, u"Bearer "_s + token->accessToken}});
     }
     return {{u"type"_s, server.type}, {u"name"_s, server.name}, {u"url"_s, server.url}, {u"headers"_s, headers}};
 }

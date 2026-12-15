@@ -228,6 +228,35 @@ ColumnLayout {
             }
         }
         FormRow {
+            visible: McpServerList.type !== "stdio"
+            label: qsTr("Sign-in")
+            detail: {
+                if (McpServerList.signInError !== "")
+                    return McpServerList.signInError;
+                switch (McpServerList.signInState) {
+                case "signedIn":
+                    return qsTr("Signed in: every agent gets it, on a host too.");
+                case "signingIn":
+                    return qsTr("Waiting for the browser…");
+                case "signedOut":
+                    return qsTr("For a server that asks for it (OAuth): Kode signs in once for every agent.");
+                default:
+                    return qsTr("Save the server first.");
+                }
+            }
+
+            Button {
+                visible: McpServerList.signInState === "signedIn"
+                text: qsTr("Sign Out")
+                onClicked: McpServerList.signOut()
+            }
+            Button {
+                enabled: McpServerList.signInState === "signedOut" || McpServerList.signInState === "signedIn"
+                text: McpServerList.signInState === "signedIn" ? qsTr("Sign In Again…") : qsTr("Sign In…")
+                onClicked: McpServerList.signIn()
+            }
+        }
+        FormRow {
             label: qsTr("For")
 
             ColumnLayout {

@@ -4,6 +4,7 @@
 #include "ClientFiles.h"
 #include "Elicitation.h"
 #include "McpServers.h"
+#include "McpTokens.h"
 #include "Media.h"
 #include "SessionList.h"
 #include "SessionOptions.h"
@@ -314,16 +315,43 @@ QString Chat::openingMethod() const
 
 void Chat::openSession()
 {
-    sdk::JsonRpc *const connection{rpc()};
-    if (connection == nullptr) {
+    if (rpc() == nullptr) {
         return;
     }
     m_opening = true;
     m_connection->opening(this, true);
+    const QList<McpServer> mcpServers{
+        mcpServersFromJson(QSettings{}.value(QString::fromLatin1(mcpServersKey)).toString())
+    };
+    McpTokens::refresh(mcpServers, this, [this, mcpServers](const QStringList &failed) {
+        if (!failed.isEmpty()) {
+            m_transcript.addNotice(tr("The sign-in to %1 has ended: sign in again in Settings > Plugins > Agents > "
+                                      "MCP Servers.")
+                                       .arg(failed.join(u", "_s)));
+        }
+        requestSession(mcpServers);
+    });
+}
+
+void Chat::openingEnded()
+{
+    m_opening = false;
+    if (m_connection != nullptr) {
+        m_connection->opening(this, false);
+    }
+}
+
+void Chat::requestSession(const QList<McpServer> &mcpServers)
+{
+    sdk::JsonRpc *const connection{rpc()};
+    if (connection == nullptr) {
+        openingEnded();
+        return;
+    }
     const QString method{openingMethod()};
     const bool past{method != u"session/new"_s};
     const SessionServers servers{sessionServers(
-        mcpServersFromJson(QSettings{}.value(QString::fromLatin1(mcpServersKey)).toString()),
+        mcpServers,
         agentName(),
         m_connection->takesHttpMcp(),
         m_connection->takesSseMcp(),
@@ -346,10 +374,7 @@ void Chat::openSession()
     }
     connection
         ->request(method, params, this, [this, method, past](std::expected<QJsonValue, sdk::JsonRpc::Error> answer) {
-            m_opening = false;
-            if (m_connection != nullptr) {
-                m_connection->opening(this, false);
-            }
+            openingEnded();
             if (!answer && past && m_connection != nullptr) {
                 m_connection->detach(m_loadId);
             }
@@ -702,13 +727,11 @@ void Chat::findMentions(const QString &query)
         m_mentions.clear();
         for (const QUrl &file : files) {
             const QString path{file.path()};
-            m_mentions.append(
-                QVariantMap{
-                    {u"url"_s, file},
-                    {u"name"_s, file.fileName()},
-                    {u"path"_s, path.startsWith(root) ? path.sliced(root.size()) : path},
-                }
-            );
+            m_mentions.append(QVariantMap{
+                {u"url"_s, file},
+                {u"name"_s, file.fileName()},
+                {u"path"_s, path.startsWith(root) ? path.sliced(root.size()) : path},
+            });
         }
         emit mentionsChanged();
     });

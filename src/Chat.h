@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AgentConnection.h"
+#include "McpServers.h"
 #include "PromptContext.h"
 #include "SessionOptions.h"
 #include "Terminal.h"
@@ -236,7 +237,10 @@ private:
     [[nodiscard]] static QList<Attachment> one(Attachment attachment) { return {std::move(attachment)}; }
     void endElicitation(qint32 row, const QString &status, const QString &action);
     void connectionChanged();
+    // The servers' sign-ins renewed first, then requestSession().
     void openSession();
+    void requestSession(const QList<McpServer> &mcpServers);
+    void openingEnded();
     [[nodiscard]] QString openingMethod() const;
     void sessionOpened(const QJsonObject &result);
     // A session/update that is not the conversation's; false: it is.

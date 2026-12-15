@@ -22,7 +22,7 @@ set_target_properties(acp-standin PROPERTIES MACOSX_BUNDLE OFF)
 
 qt_add_executable(tst_chat tst_chat.cpp ../src/AgentConnection.h ../src/AgentConnection.cpp ../src/BinaryInstall.h ../src/BinaryInstall.cpp ../src/Chat.h ../src/Chat.cpp
     ../src/ChatTabs.h ../src/ChatTabs.cpp ../src/Chats.h ../src/Chats.cpp ../src/Terminal.h ../src/Terminal.cpp ../src/Media.h ../src/Media.cpp
-    ../src/VideoFrames.h ../src/VideoFrames.mm)
+    ../src/VideoFrames.h ../src/VideoFrames.mm ../src/McpTokens.h ../src/McpTokens.cpp)
 target_link_libraries(tst_chat PRIVATE agents_core KodeSdk::Sdk Qt6::Gui Qt6::Qml Qt6::Test "-framework AVFoundation"
     "-framework CoreMedia" "-framework CoreGraphics")
 target_compile_definitions(tst_chat PRIVATE STANDIN="$<TARGET_FILE:acp-standin>" CLIP="${CMAKE_CURRENT_SOURCE_DIR}/clip.mov")

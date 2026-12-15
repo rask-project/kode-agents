@@ -266,6 +266,7 @@ void McpServerList::save()
                });
     });
     removeSecrets(gone);
+    moveSignIn(before);
     if (m_editedRow < 0) {
         beginInsertRows({}, static_cast<int>(m_servers.size()), static_cast<int>(m_servers.size()));
         m_servers.append(m_draft);
@@ -323,6 +324,7 @@ void McpServerList::removeEdited()
         return;
     }
     removeSecrets(m_servers.at(m_editedRow));
+    std::ignore = sdk::Secrets::remove(QString::fromLatin1(kPlugin), oauthKey(m_servers.at(m_editedRow).name));
     beginRemoveRows({}, m_editedRow, m_editedRow);
     m_servers.removeAt(m_editedRow);
     endRemoveRows();
@@ -340,6 +342,9 @@ void McpServerList::startEditing(qint32 row, McpServer draft)
     m_editedRow = row;
     m_editing = true;
     m_error.clear();
+    m_signIn.reset();
+    m_signInError.clear();
+    readSignIn();
     emit editingChanged();
     emit draftChanged();
 }
@@ -354,8 +359,87 @@ void McpServerList::stopEditing()
     m_draft = McpServer{};
     m_headers.clear();
     m_error.clear();
+    m_signIn.reset();
+    m_signInError.clear();
+    m_signedIn = false;
     emit editingChanged();
     emit draftChanged();
+    emit signInChanged();
+}
+
+QString McpServerList::signInState() const
+{
+    if (m_editedRow < 0 || m_servers.at(m_editedRow).type == u"stdio"_s) {
+        return {};
+    }
+    if (m_signIn) {
+        return u"signingIn"_s;
+    }
+    return m_signedIn ? u"signedIn"_s : u"signedOut"_s;
+}
+
+void McpServerList::readSignIn()
+{
+    m_signedIn = m_editedRow >= 0 && tokenFromJson(secret(oauthKey(m_servers.at(m_editedRow).name))).has_value();
+    emit signInChanged();
+}
+
+void McpServerList::signIn()
+{
+    if (signInState().isEmpty() || m_signIn) {
+        return;
+    }
+    const McpServer &server{m_servers.at(m_editedRow)};
+    m_signInError.clear();
+    m_signIn = std::make_unique<McpSignIn>(
+        QUrl{server.url},
+        server.type == u"sse"_s,
+        [this, name = server.name](std::expected<McpToken, QString> token) { signInFinished(name, std::move(token)); }
+    );
+    emit signInChanged();
+}
+
+void McpServerList::signInFinished(const QString &server, std::expected<McpToken, QString> token)
+{
+    // Gone once it has answered: not from its own call.
+    m_signIn.release()->deleteLater();
+    if (!token) {
+        m_signInError = token.error();
+    } else if (const std::expected<void, QString> stored{
+                   sdk::Secrets::store(QString::fromLatin1(kPlugin), oauthKey(server), tokenToJson(*token))
+               };
+               !stored) {
+        m_signInError = stored.error();
+    }
+    readSignIn();
+}
+
+void McpServerList::signOut()
+{
+    if (m_editedRow < 0) {
+        return;
+    }
+    m_signIn.reset();
+    m_signInError.clear();
+    std::ignore = sdk::Secrets::remove(QString::fromLatin1(kPlugin), oauthKey(m_servers.at(m_editedRow).name));
+    readSignIn();
+}
+
+void McpServerList::moveSignIn(const McpServer &before) const
+{
+    if (before.name.isEmpty()) {
+        return;
+    }
+    const QString plugin{QString::fromLatin1(kPlugin)};
+    const QString token{secret(oauthKey(before.name))};
+    const bool sameServer{before.url == m_draft.url && before.type == m_draft.type};
+    if (token.isEmpty() || (sameServer && before.name == m_draft.name)) {
+        return;
+    }
+    std::ignore = sdk::Secrets::remove(plugin, oauthKey(before.name));
+    if (sameServer) {
+        std::ignore = sdk::Secrets::store(plugin, oauthKey(m_draft.name), token);
+    }
 }
 
 void McpServerList::store() const

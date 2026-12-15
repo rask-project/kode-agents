@@ -1,10 +1,13 @@
 #pragma once
 
 #include "McpServers.h"
+#include "McpSignIn.h"
 
 #include <QAbstractListModel>
 #include <QUrl>
 #include <QtQmlIntegration/qqmlintegration.h>
+
+#include <memory>
 
 namespace kode::plugins::agents
 {
@@ -37,6 +40,10 @@ class McpServerList : public QAbstractListModel
     // The agents configured, by name, as the draft started.
     Q_PROPERTY(QStringList agentNames READ agentNames NOTIFY editingChanged)
     Q_PROPERTY(QString error READ error NOTIFY draftChanged)
+    // The saved http or sse server's sign-in, made by Kode for every agent: "" (none to make:
+    // stdio, or not saved yet), "signedOut", "signingIn" or "signedIn".
+    Q_PROPERTY(QString signInState READ signInState NOTIFY signInChanged)
+    Q_PROPERTY(QString signInError READ signInError NOTIFY signInChanged)
 public:
     enum Role : quint16 {
         NameRole = Qt::UserRole + 1,
@@ -65,6 +72,8 @@ public:
     [[nodiscard]] bool isSavable() const;
     [[nodiscard]] QString error() const { return m_error; }
     [[nodiscard]] QStringList agentNames() const;
+    [[nodiscard]] QString signInState() const;
+    [[nodiscard]] QString signInError() const { return m_signInError; }
 
     void setName(const QString &name);
     void setType(const QString &type);
@@ -86,6 +95,9 @@ public:
     Q_INVOKABLE void save();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void removeEdited();
+    // In the browser; again over a sign-in made.
+    Q_INVOKABLE void signIn();
+    Q_INVOKABLE void signOut();
 
     // The servers as kept, for a session.
     [[nodiscard]] static QList<McpServer> stored();
@@ -95,6 +107,7 @@ public:
 signals:
     void editingChanged();
     void draftChanged();
+    void signInChanged();
 
 private:
     struct DraftHeader {
@@ -110,13 +123,20 @@ private:
     // what failed, else empty.
     [[nodiscard]] QString storeSecrets(const QString &oldName);
     void removeSecrets(const McpServer &server) const;
+    // The saved server's sign-in kept for its new name, dropped for a new URL or transport.
+    void moveSignIn(const McpServer &before) const;
+    void signInFinished(const QString &server, std::expected<McpToken, QString> token);
+    void readSignIn();
 
     QList<McpServer> m_servers;
     McpServer m_draft;
     QList<DraftHeader> m_headers;
+    std::unique_ptr<McpSignIn> m_signIn;
     QString m_error;
+    QString m_signInError;
     qint32 m_editedRow{-1};
     bool m_editing{false};
+    bool m_signedIn{false};
 };
 
 } // namespace kode::plugins::agents
