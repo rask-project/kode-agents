@@ -329,6 +329,27 @@ private slots:
         QVERIFY(writesWithoutAsking(config));
     }
 
+    void followsTheModeTheAgentChanged()
+    {
+        // Qwen Code's mode is a config option ("mode"); current_mode_update still names it.
+        const QVariantList config(configOptionsFrom(QJsonDocument::fromJson(R"([
+            {"id": "model", "name": "Model", "type": "select", "currentValue": "m",
+             "options": [{"value": "m", "name": "M"}]},
+            {"id": "mode", "name": "Mode", "type": "select", "category": "mode", "currentValue": "auto-edit",
+             "options": [{"value": "default", "name": "Default"}, {"value": "auto-edit", "name": "Auto Edit"}]}])")
+                                                        .array()));
+        const QVariantMap mode{withMode(config, "default").at(1).toMap()};
+        QCOMPARE(mode.value("currentValue").toString(), QString("default"));
+        QCOMPARE(mode.value("currentName").toString(), QString("Default"));
+        QVERIFY(!writesWithoutAsking(withMode(config, "default")));
+        // The modes' own option too.
+        const QVariantList modes{optionFromModes(QJsonDocument::fromJson(R"({"currentModeId": "yolo",
+            "availableModes": [{"id": "default", "name": "Default"}, {"id": "yolo", "name": "YOLO"}]})")
+                                                     .object())};
+        QCOMPARE(withMode(modes, "default").constFirst().toMap().value("currentValue").toString(), QString("default"));
+        QCOMPARE(withMode({}, "default"), QVariantList{});
+    }
+
     void completesCommands()
     {
         const QVariantList commands(commandsFrom(QJsonDocument::fromJson(R"([

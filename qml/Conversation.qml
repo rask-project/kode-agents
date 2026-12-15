@@ -34,7 +34,8 @@ Item {
         conversation.focusTaken();
     }
 
-    onFocusAskedChanged: takeFocus()
+    // Later: focusTaken() clears the binding's source while it is still being updated.
+    onFocusAskedChanged: Qt.callLater(conversation.takeFocus)
     Component.onCompleted: takeFocus()
 
     readonly property bool dark: Application.styleHints.colorScheme === Qt.ColorScheme.Dark

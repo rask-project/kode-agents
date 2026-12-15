@@ -115,6 +115,18 @@ QVariantList withValue(QVariantList options, const QString &id, const QString &v
     return options;
 }
 
+QVariantList withMode(QVariantList options, const QString &value)
+{
+    const auto mode{std::ranges::find_if(options, [](const QVariant &option) {
+        return option.toMap().value(u"category"_s).toString() == u"mode"_s;
+    })};
+    if (mode == options.end()) {
+        return options;
+    }
+    const QString id{mode->toMap().value(u"id"_s).toString()};
+    return withValue(std::move(options), id, value);
+}
+
 bool hasCategory(const QVariantList &options, const QString &category)
 {
     return std::ranges::any_of(options, [&category](const QVariant &option) {
@@ -125,7 +137,12 @@ bool hasCategory(const QVariantList &options, const QString &category)
 bool writesWithoutAsking(const QVariantList &options)
 {
     static const QStringList modes{
-        u"yolo"_s, u"auto-edit"_s, u"autoEdit"_s, u"acceptEdits"_s, u"bypassPermissions"_s, u"full-access"_s,
+        u"yolo"_s,
+        u"auto-edit"_s,
+        u"autoEdit"_s,
+        u"acceptEdits"_s,
+        u"bypassPermissions"_s,
+        u"full-access"_s,
     };
     const auto mode{std::ranges::find_if(options, [](const QVariant &option) {
         return option.toMap().value(u"category"_s).toString() == u"mode"_s;

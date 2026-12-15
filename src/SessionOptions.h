@@ -20,6 +20,9 @@ inline constexpr auto modesOption = "_kode.modes";
 [[nodiscard]] QVariantMap optionFromModes(const QJsonObject &modes);
 // `options` with `id`'s value set to `value` (its currentName too).
 [[nodiscard]] QVariantList withValue(QVariantList options, const QString &id, const QString &value);
+// `options` with the mode's value set to `value` (current_mode_update): its option of the mode
+// category, whether made from the modes or the agent's own (Qwen Code's "mode").
+[[nodiscard]] QVariantList withMode(QVariantList options, const QString &value);
 [[nodiscard]] bool hasCategory(const QVariantList &options, const QString &category);
 // Whether the session's mode (its option of the mode category) lets the agent write without asking:
 // Qwen Code's and Gemini CLI's yolo and auto-edit, Claude Code's acceptEdits and bypassPermissions,

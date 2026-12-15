@@ -1055,7 +1055,7 @@ bool Chat::applySessionUpdate(const QJsonObject &update)
         return true;
     }
     if (kind == u"current_mode_update"_s) {
-        setOptions(withValue(m_options, QString::fromLatin1(modesOption), update.value(u"currentModeId"_s).toString()));
+        setOptions(withMode(m_options, update.value(u"currentModeId"_s).toString()));
         return true;
     }
     if (kind == u"available_commands_update"_s) {
