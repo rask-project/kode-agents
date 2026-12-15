@@ -117,7 +117,8 @@ its plan, notices and subagents (each a card with its own conversation).
 Under each turn: its time, tokens and cost where the agent tells them.
 
 Select text across a message, drawings included, and **⌘C** copies it as
-Markdown.
+it reads: inline code without its backticks, a code block without its fences
+(its Markdown goes along for the apps that take it).
 
 ### Permissions and questions
 
@@ -210,7 +211,7 @@ files and commands are the host's, and a terminal sign-in runs over ssh.
 | Send | Return | the composer |
 | New line | ⇧Return | the composer |
 | Next / previous match | Return / ⇧Return | the find bar |
-| Copy as Markdown | ⌘C | a message's selection |
+| Copy | ⌘C | a message's selection |
 
 ## Questions
 
