@@ -18,6 +18,15 @@ PluginService {
         }
     }
 
+    // A turn under way ends if Kode quits: asked about first.
+    Connections {
+        function onWorkingChanged() {
+            service.Plugin.setActivity("working", Chats.working.join("\n"));
+        }
+
+        target: Chats
+    }
+
     // A turn's end told while the user was elsewhere (A14), clicked: its window and session shown.
     Connections {
         function onNotificationActivated(tag: string) {

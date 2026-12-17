@@ -12,6 +12,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <ranges>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -377,6 +378,9 @@ void ChatTabs::close(qint32 index)
     std::unique_ptr<Chat> closed{std::move(*at)};
     m_tabs.erase(at);
     endRemoveRows();
+    if (closed->state() == u"busy"_s) {
+        emit workingChanged();
+    }
     if (std::cmp_greater_equal(m_current, m_tabs.size()) || m_current > index) {
         m_current = std::max<qint32>(m_current - 1, m_tabs.empty() ? -1 : 0);
     }
@@ -486,7 +490,10 @@ void ChatTabs::add(const AgentConfig &agent, const Chat::Past &past)
     // Ours: QML would collect what a model's role returns.
     QJSEngine::setObjectOwnership(chat.get(), QJSEngine::CppOwnership);
     const Chat *const added{chat.get()};
-    connect(chat.get(), &Chat::stateChanged, this, [this, added]() { tabChanged(added); });
+    connect(chat.get(), &Chat::stateChanged, this, [this, added]() {
+        tabChanged(added);
+        emit workingChanged();
+    });
     connect(chat.get(), &Chat::titleChanged, this, [this, added]() { tabChanged(added); });
     connect(chat.get(), &Chat::remembered, this, &ChatTabs::sessionsChanged);
     const auto row{static_cast<qint32>(m_tabs.size())};
@@ -519,6 +526,15 @@ void ChatTabs::dropUnused()
                ) &&
                std::ranges::find(m_holds, connection.get()) == m_holds.end();
     });
+}
+
+QStringList ChatTabs::working() const
+{
+    QStringList agents;
+    for (const auto &tab : m_tabs | std::views::filter([](const auto &tab) { return tab->state() == u"busy"_s; })) {
+        agents.emplace_back(tab->agentName());
+    }
+    return agents;
 }
 
 void ChatTabs::tabChanged(const Chat *chat)

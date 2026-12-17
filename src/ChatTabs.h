@@ -4,6 +4,7 @@
 #include "Chat.h"
 
 #include <QAbstractListModel>
+#include <QStringList>
 #include <QUrl>
 #include <QtQmlIntegration/qqmlintegration.h>
 
@@ -106,6 +107,8 @@ public:
     // The past session `id`, with the agent that had it; its tab if it is open.
     Q_INVOKABLE void load(const QString &id);
     Q_INVOKABLE void close(qint32 index);
+    // The agents of the tabs whose turn is under way (Kode asks before quitting).
+    [[nodiscard]] QStringList working() const;
     // The past session `id` taken off the list, its agent's included (it keeps it); a tab
     // still open on it keeps it.
     Q_INVOKABLE void forget(const QString &id);
@@ -118,6 +121,7 @@ signals:
     void followChanged();
     void focusAskedChanged();
     void sessionsChanged();
+    void workingChanged();
     void browsingChanged();
     // A request about past sessions failed: why.
     void failed(const QString &message);

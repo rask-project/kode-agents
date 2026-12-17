@@ -16,6 +16,7 @@ ChatTabs *Chats::at(const QUrl &folder)
         tabs = std::make_unique<ChatTabs>(folder);
         // Ours: QML would collect what an invokable returns.
         QJSEngine::setObjectOwnership(tabs.get(), QJSEngine::CppOwnership);
+        connect(tabs.get(), &ChatTabs::workingChanged, this, &Chats::workingChanged);
     }
     return tabs.get();
 }
@@ -35,6 +36,18 @@ QUrl Chats::activate(const QString &tag)
     }
     found->second->load(tag.sliced(last + 1));
     return QUrl{folder};
+}
+
+QStringList Chats::working() const
+{
+    QStringList lines;
+    for (const auto &[folder, tabs] : m_tabs) {
+        const QString name{QUrl{folder}.fileName()};
+        for (const QString &agent : tabs->working()) {
+            lines.emplace_back(tr("%1 is working in “%2”").arg(agent, name));
+        }
+    }
+    return lines;
 }
 
 } // namespace kode::plugins::agents

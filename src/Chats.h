@@ -3,6 +3,7 @@
 #include "ChatTabs.h"
 
 #include <QObject>
+#include <QStringList>
 #include <QUrl>
 #include <QtQmlIntegration/qqmlintegration.h>
 
@@ -20,6 +21,8 @@ class Chats : public QObject
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
+    // The sessions whose turn is under way, a line each: what quitting Kode would end.
+    Q_PROPERTY(QStringList working READ working NOTIFY workingChanged)
 public:
     explicit Chats(QObject *parent = nullptr);
     ~Chats() override;
@@ -32,6 +35,10 @@ public:
     // A notification of a session clicked (A14, Chat::notificationTag()): its tab made current;
     // its folder, empty when the tag is not one of a session.
     Q_INVOKABLE QUrl activate(const QString &tag);
+    [[nodiscard]] QStringList working() const;
+
+signals:
+    void workingChanged();
 
 private:
     std::map<QString, std::unique_ptr<ChatTabs>> m_tabs;
